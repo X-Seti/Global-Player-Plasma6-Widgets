@@ -271,6 +271,7 @@ if [ "$PLASMA_VERSION" = "6.4" ] || [ "$PLASMA_VERSION" = "6.0" ]; then
     echo "    Debian/Ubuntu: sudo apt install mpv qdbus-qt6 python3-dbus python3-gi python3-requests python3-pyqt6.qtwebengine"
     echo "                   sudo apt install python3-dbus python3-gi"
     echo "    Arch:          sudo pacman -S mpv qt6-tools python-dbus python-gobject python-requests python-pyqt6-webengine"
+    echo "    VU meters:     libpulse (parec) or pipewire (pw-record); python-numpy optional for real EQ bands"
     echo "                   sudo pacman -S python-dbus python-gobject"
     echo "    Fedora:        sudo dnf install mpv qt6-qttools python3-dbus python3-gobject python3-requests python3-pyqt6-webengine"
     echo "                   sudo dnf install python3-dbus python3-gobject"

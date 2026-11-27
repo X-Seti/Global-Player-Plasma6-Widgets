@@ -15,6 +15,10 @@ LOG_FILE = os.path.join(LOG_DIR, "gp.logs")
 STATIC_STATIONS_FILE = os.path.join(os.path.dirname(__file__), "stations_static.json")
 
 from playback_mpv import MPVPlayer
+from levels import LevelMeter
+from services import ServiceContext, load_plugins
+
+SECRETS_FILE = os.path.join(CONFIG_DIR, "secrets.json")
 
 def ensure_dirs():
     os.makedirs(CONFIG_DIR, exist_ok=True)
@@ -64,6 +68,31 @@ def kwallet_read(key):
         except Exception:
             continue
     return ""
+
+def secret_store(key, value):
+    """KWallet first; fall back to a 0600 file in the config dir."""
+    if kwallet_store(key, value):
+        return True
+    ensure_dirs()
+    data = {}
+    try:
+        data = json.load(open(SECRETS_FILE))
+    except Exception:
+        pass
+    data[key] = value
+    fd = os.open(SECRETS_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f)
+    return True
+
+def secret_read(key):
+    v = kwallet_read(key)
+    if v:
+        return v
+    try:
+        return json.load(open(SECRETS_FILE)).get(key, "")
+    except Exception:
+        return ""
 
 def http_get(url, headers=None, timeout=10):
     try:
@@ -156,6 +185,18 @@ class GlobalPlayerDaemon(dbus.service.Object):
         self.cookies = kwallet_read("cookies") or ""
         self._md_lock = threading.Lock()
         self._last_track_id = ""
+        # Real audio levels for the widget's VU meters
+        self.meter = LevelMeter(log=self._log_event)
+        # Service plugins (Spotify, Deezer, user plugins)
+        self.service_ctx = ServiceContext(
+            bus=bus, cfg=self.cfg, save_cfg=lambda: save_cfg(self.cfg),
+            secret_read=secret_read, secret_store=secret_store,
+            http_get_json=http_get_json, http_get_binary=http_get_binary,
+            artwork_dir=ARTWORK_DIR, log=self._log_event)
+        self.services = load_plugins(self.service_ctx)
+        self.active_service = self.cfg.get("activeService", "radio")
+        if self.active_service not in self.services:
+            self.active_service = "radio"
 
     @dbus.service.method("org.mooheda.gpd1", in_signature="s")
     def Play(self, stationName):
@@ -163,6 +204,8 @@ class GlobalPlayerDaemon(dbus.service.Object):
         if not url:
             return
         self.station = stationName
+        if self.active_service != "radio":
+            self._switch_service("radio")
         self.player.play(url)
         self._log_event(f"Play station={stationName}")
         self.cfg["lastStation"] = stationName
@@ -192,6 +235,14 @@ class GlobalPlayerDaemon(dbus.service.Object):
         self.volume = volume
         self.cfg["volume"] = self.volume
         save_cfg(self.cfg)
+        svc = self.services.get(self.active_service)
+        if svc is not None:
+            try:
+                svc.set_volume(volume)
+            except Exception:
+                pass
+            self._log_event(f"Volume ({svc.id}) set to {volume}%")
+            return
         # Set volume in MPV player if it's playing
         try:
             self.player.set_volume(volume)
@@ -211,6 +262,9 @@ class GlobalPlayerDaemon(dbus.service.Object):
 
     @dbus.service.method("org.mooheda.gpd1", out_signature="s")
     def GetNowPlaying(self):
+        svc = self.services.get(self.active_service)
+        if svc is not None:
+            return self._service_now_playing(svc)
         md = self.player.get_metadata() or {}
         artist = ""
         title = ""
@@ -247,7 +301,8 @@ class GlobalPlayerDaemon(dbus.service.Object):
             "title": title,
             "show": show,
             "state": self.player.state,
-            "artworkPath": art_path
+            "artworkPath": art_path,
+            "service": "radio"
         }
         return json.dumps(payload)
 
@@ -258,7 +313,8 @@ class GlobalPlayerDaemon(dbus.service.Object):
             "station": self.station,
             "logging": self.logging,
             "volume": self.volume,
-            "notifications": self.cookies != ""
+            "notifications": self.cookies != "",
+            "service": self.active_service
         }
         return json.dumps(payload)
 
@@ -334,6 +390,132 @@ app.exec() if qt_version == 6 else app.exec_()
                 self._log_event(f"SignIn failed: {p.stderr}")
         except Exception as e:
             self._log_event(f"SignIn failed or canceled: {e}")
+
+    # ---- audio levels -----------------------------------------------------
+    @dbus.service.method("org.mooheda.gpd1")
+    def MeterKeepAlive(self):
+        """Widget calls this every ~2 s while the visualiser is showing; capture
+        stops automatically a few seconds after the last call."""
+        self.meter.keepalive()
+
+    @dbus.service.method("org.mooheda.gpd1", out_signature="s")
+    def GetLevels(self):
+        self.meter.keepalive()
+        return json.dumps(self.meter.get())
+
+    # ---- service plugins --------------------------------------------------
+    def _switch_service(self, service_id):
+        if service_id == self.active_service:
+            return
+        old = self.services.get(self.active_service)
+        if old is not None:
+            try:
+                old.deactivate()
+            except Exception as e:
+                self._log_event(f"Service {old.id} deactivate failed: {e}")
+        elif self.player.state == "Playing":
+            self.player.pause()
+        self.active_service = service_id
+        self.cfg["activeService"] = service_id
+        save_cfg(self.cfg)
+        new = self.services.get(service_id)
+        if new is not None:
+            try:
+                new.activate()
+            except Exception as e:
+                self._log_event(f"Service {service_id} activate failed: {e}")
+        self._log_event(f"Active service = {service_id}")
+
+    def _service_now_playing(self, svc):
+        try:
+            st = svc.status()
+        except Exception as e:
+            self._log_event(f"Service {svc.id} status failed: {e}")
+            st = {}
+        artist, title = st.get("artist", ""), st.get("title", "")
+        track_id = f"{artist} — {title}".strip()
+        if self.logging and title and track_id != self._last_track_id:
+            self._last_track_id = track_id
+            self._log_event(f"NowPlaying service={svc.id} artist={artist} title={title}")
+        return json.dumps({
+            "station": svc.name,
+            "artist": artist,
+            "title": title,
+            "show": st.get("album", ""),
+            "state": st.get("state", "Stopped"),
+            "artworkPath": st.get("artworkPath", ""),
+            "service": svc.id,
+            "running": bool(st.get("running", False)),
+        })
+
+    @dbus.service.method("org.mooheda.gpd1", out_signature="s")
+    def GetServices(self):
+        out = [{"id": "radio", "name": "Global Radio", "icon": "radio", "available": True,
+                "running": True, "canSignIn": True, "signedIn": self.cookies != "", "hint": ""}]
+        for svc in self.services.values():
+            try:
+                out.append(svc.info())
+            except Exception as e:
+                self._log_event(f"Service {svc.id} info failed: {e}")
+        return json.dumps({"active": self.active_service, "services": out})
+
+    @dbus.service.method("org.mooheda.gpd1", in_signature="s")
+    def SetActiveService(self, service_id):
+        service_id = str(service_id)
+        if service_id != "radio" and service_id not in self.services:
+            return
+        self._switch_service(service_id)
+
+    @dbus.service.method("org.mooheda.gpd1", in_signature="s")
+    def ServiceCommand(self, cmd):
+        """play | pause | toggle | stop | next | previous on the active service."""
+        cmd = str(cmd)
+        svc = self.services.get(self.active_service)
+        if svc is None:
+            if cmd in ("pause", "stop"):
+                self.Pause()
+            elif cmd in ("play", "toggle") and self.player.state == "Paused":
+                self.Resume()
+            return
+        try:
+            svc.command(cmd)
+        except Exception as e:
+            self._log_event(f"Service {svc.id} command {cmd} failed: {e}")
+
+    @dbus.service.method("org.mooheda.gpd1", out_signature="s")
+    def GetServiceItems(self):
+        svc = self.services.get(self.active_service)
+        if svc is None:
+            return json.dumps({"service": "radio", "items": [], "hint": ""})
+        try:
+            items = svc.list_items()
+        except Exception as e:
+            self._log_event(f"Service {svc.id} list_items failed: {e}")
+            items = []
+        return json.dumps({"service": svc.id, "items": items, "hint": svc.hint()})
+
+    @dbus.service.method("org.mooheda.gpd1", in_signature="s")
+    def PlayServiceItem(self, item_id):
+        svc = self.services.get(self.active_service)
+        if svc is None:
+            return
+        try:
+            svc.play_item(str(item_id))
+            self._log_event(f"Service {svc.id} play item {item_id}")
+        except Exception as e:
+            self._log_event(f"Service {svc.id} play_item failed: {e}")
+
+    @dbus.service.method("org.mooheda.gpd1", out_signature="s")
+    def ServiceSignIn(self):
+        svc = self.services.get(self.active_service)
+        if svc is None:
+            return "Use the radio Sign In"
+        try:
+            msg = svc.sign_in()
+        except Exception as e:
+            msg = f"Sign-in failed: {e}"
+        self._log_event(f"Service {svc.id} sign-in: {msg}")
+        return msg
 
     def _log_event(self, text):
         ensure_dirs()

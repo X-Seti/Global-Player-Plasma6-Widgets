@@ -32,6 +32,26 @@ PlasmoidItem {
     property string errorMessage: ""
 
     property bool mediaMode: false
+
+    // Service plugins (Spotify, Deezer, ...) provided by the daemon.
+    // activeService === "radio" means the built-in Global radio stations.
+    property string activeService: "radio"
+    property bool serviceMode: !mediaMode && activeService !== "radio"
+    property var servicesModel: []          // [{id,name,icon,available,running,canSignIn,signedIn,hint}]
+    property var serviceItems: []           // [{id,title,subtitle}]
+    property string serviceHint: ""
+    property bool serviceRunning: false
+    property string serviceName: {
+        for (var i = 0; i < servicesModel.length; i++)
+            if (servicesModel[i].id === activeService) return servicesModel[i].name
+        return activeService
+    }
+    property var pluginServices: {
+        var out = []
+        for (var i = 0; i < servicesModel.length; i++)
+            if (servicesModel[i].id !== "radio") out.push(servicesModel[i])
+        return out
+    }
     property bool isPlaying: mediaMode
         ? (mediaPlayer.playbackState === MediaPlayer.PlayingState)
         : (playState === "Playing")
@@ -64,6 +84,7 @@ PlasmoidItem {
         }
         if (nowArtist && nowTitle) return nowArtist + " - " + nowTitle
         if (nowTitle) return nowTitle
+        if (serviceMode) return serviceName
         if (selectedStation) return selectedStation
         if (!daemonConnected) return "Connecting..."
         if (stationsModel.length === 0) return "No Stations"
@@ -83,6 +104,9 @@ PlasmoidItem {
         if (nowArtist && nowTitle) return nowArtist + " - " + nowTitle
         if (nowTitle) return nowTitle
         if (!daemonConnected) return "Waiting for daemon..."
+        if (serviceMode)
+            return serviceRunning ? "Nothing playing in " + serviceName
+                                  : serviceName + " is not running - press Play to open it"
         if (stationsModel.length === 0) return "No stations loaded"
         return "Select a station"
     }
@@ -95,6 +119,7 @@ PlasmoidItem {
             return "Media mode - " + (mediaSource.length ? "Ready" : "Idle")
         }
         if (!daemonConnected) return "Daemon not connected"
+        if (serviceMode) return serviceName + ": " + playState
         if (playState === "Playing" && selectedStation)
             return "Playing: " + selectedStation
         return playState
@@ -164,7 +189,7 @@ PlasmoidItem {
 
     Timer {
         id: pollTimer
-        interval: 10000
+        interval: serviceMode ? 2000 : 10000
         running: daemonConnected && !mediaMode
         repeat: true
         onTriggered: {
@@ -173,18 +198,44 @@ PlasmoidItem {
         }
     }
 
-    // Fast poll for audio levels from daemon (radio mode)
+    // Audio levels. The daemon captures the default output monitor (so radio,
+    // local media and Spotify/Deezer all register) and writes them to
+    // $XDG_RUNTIME_DIR/gpd-levels.json; we read that with `cat` (cheap) instead
+    // of spawning a Python D-Bus client 20x per second.
+    property bool meterActive: daemonConnected && isPlaying && root.expanded
+    readonly property string levelsCmd:
+        "cat \"${XDG_RUNTIME_DIR:-/tmp}/gpd-levels.json\" 2>/dev/null # gpd-levels"
+
     Timer {
         id: levelsTimer
         interval: 50
-        running: daemonConnected && !mediaMode && isPlaying
+        running: root.meterActive
         repeat: true
         onTriggered: getLevels()
+        onRunningChanged: if (!running) root.hasDaemonLevels = false
     }
 
-    // Latest levels from daemon (0..1). Empty until first GetLevels reply.
-    property var audioLevels: ({ "left": 0, "right": 0, "bands": [] })
+    // Tell the daemon to keep capturing; it stops ~6 s after the last call
+    Timer {
+        id: meterKeepAliveTimer
+        interval: 2000
+        running: root.meterActive
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: qdbusCall("MeterKeepAlive", [])
+    }
+
+    // Latest levels from daemon (0..1). Empty until first reply.
+    property var audioLevels: ({ "left": 0, "right": 0, "peakL": 0, "peakR": 0, "bands": [] })
     property bool hasDaemonLevels: false
+
+    // Quick follow-up poll after a service command / switch
+    Timer {
+        id: serviceRefreshTimer
+        interval: 700
+        repeat: false
+        onTriggered: getNowPlaying()
+    }
 
     Timer {
         id: expandTimer
@@ -192,7 +243,13 @@ PlasmoidItem {
         repeat: false
         onTriggered: {
             if (!mediaMode) {
-                refreshStations()
+                refreshServices()
+                if (serviceMode) {
+                    if (serviceItems.length === 0) refreshServiceItems()
+                    getNowPlaying()
+                } else {
+                    refreshStations()
+                }
                 getState()
             }
         }
@@ -221,6 +278,21 @@ PlasmoidItem {
             if (err && (err.indexOf("not find") !== -1 || err.indexOf("not available") !== -1))
                 daemonConnected = false
 
+            if (sourceName.indexOf("# gpd-levels") !== -1) {
+                try {
+                    if (out.length > 0) {
+                        var lvf = JSON.parse(out)
+                        // Ignore stale data (capture stopped / daemon gone)
+                        if (lvf.t && (Date.now() / 1000 - lvf.t) < 1.0)
+                            applyDaemonLevels(lvf)
+                        else
+                            hasDaemonLevels = false
+                    }
+                } catch (eLv) {}
+                disconnectSource(sourceName)
+                return
+            }
+
             if (sourceName.indexOf("GetLevels") !== -1) {
                 try {
                     var raw = out
@@ -247,6 +319,13 @@ PlasmoidItem {
                     setArtworkFromPath(m.artworkPath || "")
                     if (m.levels)
                         applyDaemonLevels(m.levels)
+                    if (m.service !== undefined && !mediaMode) {
+                        if (m.service !== activeService) {
+                            activeService = m.service
+                            if (serviceMode) refreshServiceItems()
+                        }
+                        serviceRunning = m.running === true
+                    }
                     if (!mediaMode && (nowArtist || nowTitle))
                         addToHistory(nowTitle, nowArtist)
                 } catch (e) {
@@ -262,14 +341,43 @@ PlasmoidItem {
                     var st = s.station || ""
                     if (st.length > 0 && stationsModel.indexOf(st) >= 0)
                         stationIndex = stationsModel.indexOf(st)
+                    if (!daemonConnected || servicesModel.length === 0)
+                        Qt.callLater(refreshServices)
                     daemonConnected = true
                     if (s.volume !== undefined)
                         volumeValue = s.volume
                     if (s.playDelay !== undefined)
                         playDelayValue = s.playDelay
+                    if (s.service !== undefined && !mediaMode && s.service !== activeService) {
+                        activeService = s.service
+                        if (serviceMode) refreshServiceItems()
+                    }
                 } catch (e) {
                     console.log("Error parsing GetState:", e)
                 }
+            } else if (sourceName.indexOf("GetServiceItems") !== -1) {
+                try {
+                    var si = JSON.parse(out)
+                    if (si.service === activeService) {
+                        serviceItems = si.items || []
+                        serviceHint = si.hint || ""
+                    }
+                } catch (eSi) {
+                    console.log("Error parsing GetServiceItems:", eSi)
+                }
+            } else if (sourceName.indexOf("GetServices") !== -1) {
+                try {
+                    var sv = JSON.parse(out)
+                    servicesModel = sv.services || []
+                    if (!mediaMode && sv.active && sv.active !== activeService) {
+                        activeService = sv.active
+                        if (serviceMode) refreshServiceItems()
+                    }
+                } catch (eSv) {
+                    console.log("Error parsing GetServices:", eSv)
+                }
+            } else if (sourceName.indexOf("ServiceSignIn") !== -1) {
+                if (out.length > 0) serviceHint = out
             } else if (sourceName.indexOf("GetStations") !== -1) {
                 try {
                     var arr = JSON.parse(out)
@@ -351,8 +459,55 @@ PlasmoidItem {
             qdbusCall("GetNowPlaying", [])
     }
     function getLevels() {
-        if (!mediaMode && daemonConnected)
-            qdbusCall("GetLevels", [])
+        execDS.connectSource(levelsCmd)
+    }
+
+    // ---- service plugins ----
+    function refreshServices() {
+        if (daemonConnected)
+            qdbusCall("GetServices", [])
+    }
+    function refreshServiceItems() {
+        serviceItems = []
+        serviceHint = ""
+        if (daemonConnected && serviceMode)
+            qdbusCall("GetServiceItems", [])
+    }
+    function serviceCommand(cmd) {
+        qdbusCall("ServiceCommand", [cmd])
+        // MPRIS state changes take a moment to propagate
+        Qt.callLater(getNowPlaying)
+        serviceRefreshTimer.restart()
+    }
+    function selectService(id) {
+        if (!daemonConnected) {
+            errorMessage = "Daemon not connected"
+            return
+        }
+        if (mediaMode) {
+            if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
+                mediaPlayer.pause()
+            mediaMode = false
+        }
+        if (id === activeService) {
+            if (serviceMode) refreshServiceItems()
+            return
+        }
+        activeService = id
+        errorMessage = ""
+        nowArtist = ""
+        nowTitle = ""
+        nowShow = ""
+        artworkUrl = ""
+        playState = "Stopped"
+        qdbusCall("SetActiveService", [id])
+        if (id === "radio") {
+            refreshStations()
+            getState()
+        } else {
+            refreshServiceItems()
+            serviceRefreshTimer.restart()
+        }
     }
 
     // Accept daemon payload and store normalised 0..1 levels
@@ -387,7 +542,9 @@ PlasmoidItem {
         var b2 = []
         for (var i = 0; i < bands.length; i++)
             b2.push(clamp01(bands[i]))
-        audioLevels = { "left": left, "right": right, "bands": b2 }
+        var pkL = lv.peakL !== undefined ? clamp01(lv.peakL) : left
+        var pkR = lv.peakR !== undefined ? clamp01(lv.peakR) : right
+        audioLevels = { "left": left, "right": right, "peakL": pkL, "peakR": pkR, "bands": b2 }
         hasDaemonLevels = true
     }
     function getState() {
@@ -433,6 +590,10 @@ PlasmoidItem {
     }
 
     function togglePlay() {
+        if (serviceMode) {
+            serviceCommand("toggle")
+            return
+        }
         if (mediaMode) {
             if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
                 mediaPlayer.pause()
@@ -453,6 +614,10 @@ PlasmoidItem {
     }
 
     function playCurrent() {
+        if (serviceMode) {
+            serviceCommand("play")
+            return
+        }
         if (mediaMode) {
             playMediaSource(mediaSource)
             return
@@ -487,6 +652,10 @@ PlasmoidItem {
     }
 
     function stopPlayback() {
+        if (serviceMode) {
+            serviceCommand("pause")
+            return
+        }
         if (mediaMode) {
             mediaPlayer.stop()
             playState = "Stopped"
@@ -497,12 +666,20 @@ PlasmoidItem {
     }
 
     function nextStation() {
+        if (serviceMode) {
+            serviceCommand("next")
+            return
+        }
         if (mediaMode || stationsModel.length === 0) return
         stationIndex = (stationIndex + 1) % stationsModel.length
         playCurrent()
     }
 
     function prevStation() {
+        if (serviceMode) {
+            serviceCommand("previous")
+            return
+        }
         if (mediaMode || stationsModel.length === 0) return
         stationIndex = (stationIndex - 1 + stationsModel.length) % stationsModel.length
         playCurrent()
@@ -513,7 +690,8 @@ PlasmoidItem {
             if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
                 mediaPlayer.pause()
         } else if (playState === "Playing") {
-            qdbusCall("Pause", [])
+            if (serviceMode) qdbusCall("ServiceCommand", ["pause"])
+            else qdbusCall("Pause", [])
         }
         mediaMode = !mediaMode
         errorMessage = ""
@@ -523,7 +701,8 @@ PlasmoidItem {
         playState = "Stopped"
         console.log("Switched to", mediaMode ? "Media" : "Radio", "mode")
         if (!mediaMode) {
-            refreshStations()
+            if (serviceMode) refreshServiceItems()
+            else refreshStations()
             getState()
         }
     }
@@ -533,7 +712,7 @@ PlasmoidItem {
             "time": new Date().toLocaleTimeString(),
             "song": song || "Unknown Song",
             "artist": artist || "Unknown Artist",
-            "station": mediaMode ? "Local/Stream" : selectedStation
+            "station": mediaMode ? "Local/Stream" : (serviceMode ? serviceName : selectedStation)
         }
         if (playedSongs.length > 0) {
             var last = playedSongs[0]
@@ -728,15 +907,45 @@ PlasmoidItem {
                 text: "Radio"
                 icon.name: "radio"
                 checkable: true
-                checked: !mediaMode
-                onClicked: { if (mediaMode) switchMode() }
+                checked: !mediaMode && !serviceMode
+                onClicked: {
+                    checked = Qt.binding(function() { return !mediaMode && !serviceMode })
+                    if (mediaMode) switchMode()
+                    if (activeService !== "radio") selectService("radio")
+                }
+            }
+            // One button per service plugin reported by the daemon
+            Repeater {
+                model: root.pluginServices
+                delegate: PC3.Button {
+                    required property var modelData
+                    text: modelData.name
+                    icon.name: modelData.icon || "audio-x-generic"
+                    checkable: true
+                    checked: root.serviceMode && root.activeService === modelData.id
+                    enabled: root.daemonConnected
+                    opacity: modelData.available ? 1.0 : 0.6
+                    onClicked: {
+                        checked = Qt.binding(function() {
+                            return root.serviceMode && root.activeService === modelData.id
+                        })
+                        selectService(modelData.id)
+                    }
+                    PC3.ToolTip.text: modelData.description
+                        + (modelData.available ? "" : "\n(client not found - will open the web player)")
+                    PC3.ToolTip.visible: hovered
+                    PC3.ToolTip.delay: 600
+                }
             }
             PC3.Button {
                 text: "Media / Stream"
                 icon.name: "folder-music"
                 checkable: true
                 checked: mediaMode
-                onClicked: { if (!mediaMode) switchMode() }
+                onClicked: {
+                    checked = Qt.binding(function() { return mediaMode })
+                    if (!mediaMode) switchMode()
+                }
             }
             Item { Layout.fillWidth: true }
             Kirigami.Icon {
@@ -758,11 +967,72 @@ PlasmoidItem {
             Layout.fillWidth: true
             model: stationsModel
             currentIndex: stationIndex
-            visible: !mediaMode
+            visible: !mediaMode && !serviceMode
             onActivated: {
                 stationIndex = index
                 playCurrent()
             }
+        }
+
+        // Service playlists / items (Spotify, Deezer, ...)
+        RowLayout {
+            Layout.fillWidth: true
+            visible: serviceMode
+            spacing: PlasmaCore.Units.smallSpacing
+            PC3.ComboBox {
+                id: serviceItemCombo
+                Layout.fillWidth: true
+                model: root.serviceItems
+                textRole: "title"
+                displayText: root.serviceItems.length > 0
+                    ? (currentIndex >= 0 ? currentText : "Choose a playlist...")
+                    : (root.serviceHint !== "" ? root.serviceHint : "No playlists available")
+                currentIndex: -1
+                enabled: root.serviceItems.length > 0
+                delegate: ItemDelegate {
+                    required property var modelData
+                    required property int index
+                    width: ListView.view ? ListView.view.width : 200
+                    highlighted: serviceItemCombo.highlightedIndex === index
+                    contentItem: ColumnLayout {
+                        spacing: 0
+                        PC3.Label {
+                            text: modelData.title
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        PC3.Label {
+                            text: modelData.subtitle || ""
+                            visible: text !== ""
+                            opacity: 0.6
+                            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+                }
+                onActivated: function(idx) {
+                    var it = root.serviceItems[idx]
+                    if (it) {
+                        qdbusCall("PlayServiceItem", [it.id])
+                        serviceRefreshTimer.restart()
+                    }
+                }
+            }
+            PC3.ToolButton {
+                icon.name: "view-refresh"
+                onClicked: refreshServiceItems()
+                PC3.ToolTip.text: "Reload playlists"
+                PC3.ToolTip.visible: hovered
+            }
+        }
+        PC3.Label {
+            visible: serviceMode && root.serviceHint !== "" && root.serviceItems.length > 0
+            text: root.serviceHint
+            opacity: 0.6
+            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
         }
 
         // Media URL + Load
@@ -842,7 +1112,8 @@ PlasmoidItem {
 
                 Kirigami.Icon {
                     anchors.centerIn: parent
-                    source: mediaMode ? "folder-music" : "radio"
+                    source: mediaMode ? "folder-music"
+                          : (serviceMode ? "audio-x-generic" : "radio")
                     width: 48
                     height: 48
                     color: "#888888"
@@ -860,7 +1131,7 @@ PlasmoidItem {
                 PC3.Label {
                     text: mediaMode
                         ? mediaSourceDisplay
-                        : (selectedStation || "No Station Selected")
+                        : (serviceMode ? serviceName : (selectedStation || "No Station Selected"))
                     font.bold: true
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
                     Layout.fillWidth: true
@@ -886,7 +1157,8 @@ PlasmoidItem {
                     PC3.Button {
                         icon.name: "media-skip-backward"
                         onClicked: prevStation()
-                        enabled: !mediaMode && daemonConnected && stationsModel.length > 1
+                        enabled: !mediaMode && daemonConnected
+                                 && (serviceMode ? serviceRunning : stationsModel.length > 1)
                     }
                     PC3.Button {
                         icon.name: isPlaying ? "media-playback-pause" : "media-playback-start"
@@ -905,13 +1177,15 @@ PlasmoidItem {
                     PC3.Button {
                         icon.name: "media-skip-forward"
                         onClicked: nextStation()
-                        enabled: !mediaMode && daemonConnected && stationsModel.length > 1
+                        enabled: !mediaMode && daemonConnected
+                                 && (serviceMode ? serviceRunning : stationsModel.length > 1)
                     }
                 }
 
                 PC3.Label {
-                    visible: !mediaMode && stationsModel.length > 0
-                    text: "Station " + (stationIndex + 1) + " of " + stationsModel.length
+                    visible: !mediaMode && (serviceMode ? nowShow !== "" : stationsModel.length > 0)
+                    text: serviceMode ? nowShow
+                        : "Station " + (stationIndex + 1) + " of " + stationsModel.length
                     font.pointSize: Kirigami.Theme.smallestFont.pointSize
                     opacity: 0.7
                     Layout.fillWidth: true
@@ -1004,6 +1278,8 @@ PlasmoidItem {
             clip: true
 
             property var barHeights: []
+            property var peakHold: [0, 0]       // 2-channel peak-hold markers
+            property var peakHoldAge: [0, 0]
             property int barCount: root.visualizerBarCount
             property real phase: 0
 
@@ -1038,10 +1314,20 @@ PlasmoidItem {
                     var i
                     var target
 
-                    if (root.isPlaying && root.hasDaemonLevels && !root.mediaMode) {
+                    if (root.isPlaying && root.hasDaemonLevels) {
                         var left = root.audioLevels.left || 0
                         var right = root.audioLevels.right || 0
                         var bands = root.audioLevels.bands || []
+
+                        // Peak-hold for the 2-channel meter: hold ~1 s then fall
+                        var ph = vuMeter.peakHold.slice(), pa = vuMeter.peakHoldAge.slice()
+                        var pk = [root.audioLevels.peakL || left, root.audioLevels.peakR || right]
+                        for (var c = 0; c < 2; c++) {
+                            if (pk[c] >= ph[c]) { ph[c] = pk[c]; pa[c] = 0 }
+                            else if (++pa[c] > 20) ph[c] = Math.max(0, ph[c] - 0.02)
+                        }
+                        vuMeter.peakHold = ph
+                        vuMeter.peakHoldAge = pa
 
                         if (n <= 2) {
                             // Stereo / analog: use L/R peaks
@@ -1052,11 +1338,16 @@ PlasmoidItem {
                                 // Fast attack, slower release
                                 levels.push(tgt > prev ? tgt : prev * 0.82 + tgt * 0.18)
                             }
-                        } else if (bands.length >= n) {
-                            // Real multi-band from daemon
+                        } else if (bands.length > 0) {
+                            // Real FFT bands from daemon, resampled to n display bars
+                            var nb = bands.length
                             for (i = 0; i < n; i++) {
+                                var b0 = Math.floor(i * nb / n)
+                                var b1 = Math.max(b0 + 1, Math.floor((i + 1) * nb / n))
+                                var tgtB = 0
+                                for (var bi = b0; bi < b1 && bi < nb; bi++)
+                                    tgtB = Math.max(tgtB, bands[bi] || 0)
                                 var prevB = previous[i] || 0
-                                var tgtB = bands[i] || 0
                                 levels.push(tgtB > prevB ? tgtB : prevB * 0.82 + tgtB * 0.18)
                             }
                         } else {
@@ -1075,9 +1366,10 @@ PlasmoidItem {
                         }
                         vuMeter.phase += 0.12 + ((left + right) * 0.5) * 0.25
                     } else {
-                        // Stopped, media mode, or no daemon levels yet: decay
+                        // Stopped or no levels from daemon: decay
                         for (i = 0; i < n; i++)
                             levels.push((previous[i] || 0) * 0.88)
+                        vuMeter.peakHold = [vuMeter.peakHold[0] * 0.88, vuMeter.peakHold[1] * 0.88]
                         if (!root.isPlaying)
                             vuMeter.phase += 0.02
                     }
@@ -1105,28 +1397,57 @@ PlasmoidItem {
                     var style = root.visualizerStyle
                     var vertical = root.visualizerOrientation === "Vertical"
 
-                    // 2-channel: always horizontal, fixed 5px-wide bars, centred
+                    // 2-channel: horizontal L / R bars (left to right), dB scale, peak-hold
                     if (style === "2-channel Stereo") {
-                        var barW = 5
-                        var spacing = 24
-                        var total = barW * 2 + spacing
-                        var x0 = (w - total) / 2
-                        for (var i = 0; i < 2; i++) {
-                            var lv = vuMeter.barHeights[i] || 0
-                            var barH = Math.max(2, h * lv)
-                            var x = x0 + i * (barW + spacing)
-                            var y = h - barH
-                            var g = ctx.createLinearGradient(0, y, 0, h)
-                            g.addColorStop(0, "#ff453a")
-                            g.addColorStop(0.35, "#f4d03f")
-                            g.addColorStop(1, "#32cd58")
-                            ctx.fillStyle = g
-                            ctx.fillRect(x, y, barW, barH)
-                            // L / R labels
-                            ctx.fillStyle = "#888888"
-                            ctx.font = "9px sans-serif"
-                            ctx.textAlign = "center"
-                            ctx.fillText(i === 0 ? "L" : "R", x + barW / 2, h - 1)
+                        var labelW = 14
+                        var scaleH = 11
+                        var mx = labelW + 2
+                        var mw = w - mx - 2
+                        var bh = Math.min(16, (h - scaleH - gap * 3) / 2)
+                        var top = (h - scaleH - bh * 2 - gap * 2) / 2
+                        var floorDb = -54
+                        var g2c = ctx.createLinearGradient(mx, 0, mx + mw, 0)
+                        g2c.addColorStop(0, "#32cd58")
+                        g2c.addColorStop(0.70, "#32cd58")
+                        g2c.addColorStop(0.82, "#f4d03f")
+                        g2c.addColorStop(0.92, "#ff9f0a")
+                        g2c.addColorStop(1, "#ff453a")
+                        ctx.font = "bold 10px sans-serif"
+                        ctx.textAlign = "center"
+                        ctx.textBaseline = "middle"
+                        for (var ch = 0; ch < 2; ch++) {
+                            var lvc = vuMeter.barHeights[ch] || 0
+                            var y = top + ch * (bh + gap * 2)
+                            // track
+                            ctx.fillStyle = "#1e221e"
+                            ctx.fillRect(mx, y, mw, bh)
+                            // segmented fill
+                            var segW = 4, segGap = 1
+                            var filled = mw * lvc
+                            ctx.fillStyle = g2c
+                            for (var sx = 0; sx < filled; sx += segW + segGap)
+                                ctx.fillRect(mx + sx, y, Math.min(segW, filled - sx), bh)
+                            // peak-hold marker
+                            var phx = mx + mw * (vuMeter.peakHold[ch] || 0)
+                            if ((vuMeter.peakHold[ch] || 0) > 0.01) {
+                                ctx.fillStyle = (vuMeter.peakHold[ch] > 0.9) ? "#ff453a" : "#e8e8e8"
+                                ctx.fillRect(Math.min(mx + mw - 2, phx), y, 2, bh)
+                            }
+                            // label
+                            ctx.fillStyle = "#9a9a9a"
+                            ctx.fillText(ch === 0 ? "L" : "R", labelW / 2, y + bh / 2)
+                        }
+                        // dB scale under the bars
+                        var ticks = [-48, -36, -24, -18, -12, -6, -3, 0]
+                        var sy = top + bh * 2 + gap * 2 + 2
+                        ctx.font = "8px sans-serif"
+                        ctx.textBaseline = "top"
+                        for (var ti = 0; ti < ticks.length; ti++) {
+                            var tx = mx + mw * (ticks[ti] - floorDb) / (-floorDb)
+                            ctx.fillStyle = ticks[ti] >= -6 ? "#c06a5e" : "#6f736f"
+                            ctx.fillRect(tx, sy, 1, 3)
+                            ctx.textAlign = ti === ticks.length - 1 ? "right" : "center"
+                            ctx.fillText("" + ticks[ti], Math.min(tx, mx + mw), sy + 3)
                         }
                         return
                     }
@@ -1375,7 +1696,7 @@ PlasmoidItem {
                 onToggled: qdbusCall("SetNotifications", [checked ? "true" : "false"])
             }
             RowLayout {
-                visible: !mediaMode
+                visible: !mediaMode && !serviceMode
                 spacing: 4
                 Kirigami.Icon {
                     source: "chronometer"
@@ -1407,16 +1728,41 @@ PlasmoidItem {
                 visible: !mediaMode
                 enabled: daemonConnected
                 onClicked: {
-                    refreshStations()
+                    refreshServices()
+                    if (serviceMode) refreshServiceItems()
+                    else refreshStations()
                     getState()
                 }
             }
             PC3.Button {
                 text: "Sign In"
                 icon.name: "user-identity"
-                visible: !mediaMode
+                visible: !mediaMode && (!serviceMode || serviceCanSignIn)
                 enabled: daemonConnected
-                onClicked: signIn()
+                property bool serviceCanSignIn: {
+                    for (var i = 0; i < root.servicesModel.length; i++)
+                        if (root.servicesModel[i].id === root.activeService)
+                            return root.servicesModel[i].canSignIn === true
+                    return false
+                }
+                onClicked: {
+                    if (serviceMode) {
+                        qdbusCall("ServiceSignIn", [])
+                        signInRefreshTimer.restart()
+                    } else {
+                        signIn()
+                    }
+                }
+                // After a browser sign-in, pick up the playlists
+                Timer {
+                    id: signInRefreshTimer
+                    interval: 20000
+                    repeat: false
+                    onTriggered: {
+                        refreshServices()
+                        if (root.serviceMode) refreshServiceItems()
+                    }
+                }
             }
         }
 
