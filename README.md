@@ -29,19 +29,6 @@ Then choose a regional station preset.
 
 ---
 
-## Updating an existing install
-
-```bash
-./update.sh                 # widget (plasma6_main_qml) + daemon, restarts only what changed
-./update.sh 64              # use plasma6_4_main.qml instead (also 66, 60, 5)
-./update.sh --daemon-only   # or --widget-only
-./update.sh --dry-run       # show what would change
-```
-
-No prompts; keeps your installed `stations_static.json`. Use `install.sh` for first install or to change station preset.
-
----
-
 ## Development Reload
 
 For testing changes without running the full installer:
@@ -72,6 +59,8 @@ Updates: install.sh, uninstall.sh, metadata.json, metadata.desktop, plasma6_4_ma
 sudo pacman -S mpv python-dbus python-gobject python-requests
 # VU meters: parec (libpulse / pipewire-pulse) or pw-record (pipewire); numpy for real EQ bands
 sudo pacman -S libpulse python-numpy
+# Media / Stream video + RTSP cameras; Deezer window
+sudo pacman -S qt6-multimedia-ffmpeg python-pyqt6-webengine
 
 # Debian/Ubuntu
 sudo apt install mpv python3-dbus python3-gi python3-requests
@@ -101,6 +90,29 @@ support/                    Diagnostics and fix history
 
 ---
 
+## Media / Stream: files, videos, playlists, cameras
+
+Click **Media / Stream** in the widget. The popup grows and shows four tabs:
+
+- **Video** - MP4/MKV and camera pictures. **Pop out** opens a resizable window
+  (double-click, F or F11 for fullscreen, Space play/pause, Esc to leave fullscreen / close).
+- **Browse** - your Music / Videos / Home folders. Click a song or video to play it, a folder to
+  open it, a playlist to load it; **+** adds to the playlist, **Add folder** adds everything inside.
+- **Playlist** - the current playlist: click to play, reorder, remove, repeat. Saved playlists are
+  standard `.m3u8` files in `~/Music/Playlists` (config `playlistDir`), so VLC, mpv and Elisa can open
+  them too. Deleting a playlist moves it to the Trash.
+- **Cameras** - webcams on this computer are listed automatically. Add network / CCTV cameras by
+  URL (`rtsp://...`, `http://...` MJPEG) with an optional user and password. Passwords are kept in
+  KWallet (or a private file), never in playlist files; a camera in a playlist is saved by its URL
+  without the password and gets it back when the playlist is loaded.
+
+The path/URL box above the tabs also accepts a file, folder or stream URL. Previous / Next step
+through the playlist, and it moves on by itself when a file ends.
+
+Needs Qt Multimedia's FFmpeg backend for video and RTSP (Arch/Garuda: `qt6-multimedia-ffmpeg`).
+
+---
+
 ## VU meters
 
 The daemon records the default output's monitor while the widget popup is open and something is playing,
@@ -113,27 +125,64 @@ then shaped from L/R instead of FFT bands.
 
 ## Services (Spotify, Deezer, plugins)
 
-The mode row shows a button per service plugin. Transport, now-playing, cover art and volume go over
-MPRIS, so the service's own app must be running (pressing Play opens it if not):
+The mode row shows a button per service plugin. Spotify's transport, now-playing, cover art and volume
+go over MPRIS, so its app must be running (pressing Play opens it if not). Deezer plays inside Global Player:
 
 - **Spotify**: official client, spotifyd, ncspot, spotify-player, psst, or open.spotify.com in a browser
   (needs plasma-browser-integration). For your playlists, create an app at
   developer.spotify.com, add redirect URI `http://127.0.0.1:8898/callback`, put the Client ID in
   `~/.config/globalplayer/config.json`, then press **Sign In** with Spotify selected.
   Starting a playlist via the Web API (when the client can't take it directly) needs Premium.
-- **Deezer**: deezer-desktop (`dev.aunetx.deezer` flatpak) or deezer.com in a browser. The list shows
-  Deezer charts plus your public playlists if you set your numeric `user_id`. Deezer has no third-party
-  playback API, so picking a playlist opens it in the Deezer app or web player.
+- **Deezer**: Global Player plays Deezer itself, using deezer.com's own web player in a small
+  window of its own (needs `python-pyqt6-webengine`). Press **Sign In** with Deezer selected: the
+  window opens on Deezer's login page, no Deezer app or external browser involved. The login is
+  remembered (`~/.local/share/globalplayer/web/deezer`), so after that Play just works and the
+  button becomes **Show Deezer**. Closing the window hides it; music keeps playing. Picking a
+  playlist opens it and presses Play. The list shows Deezer charts plus your public playlists if
+  you set your numeric `user_id`. Deezer isn't issuing API keys to individual developers, which is
+  why sign-in goes through the web player. Set `"mode": "mpris"` to control the Deezer desktop app
+  or a browser tab instead (the old behaviour).
 
 ```json
 {
   "services": {
     "spotify": { "client_id": "YOUR_SPOTIFY_CLIENT_ID" },
-    "deezer":  { "user_id": "123456789" },
+    "deezer":  {
+      "user_id": "123456789",
+      "mode": "web",
+      "theme": "sync",
+      "customCss": "~/.config/globalplayer/deezer.css",
+      "disableAnimations": false,
+      "disableHardwareAcceleration": false,
+      "devtools": false
+    },
     "disabled": []
   }
 }
 ```
+
+Deezer window options (restart the window - Quit in its toolbar, then Play - after changing them):
+
+| Option | What it does |
+|---|---|
+| `theme` | `sync` follows Plasma light/dark (default), or `dark` / `light`; `site` leaves it to Deezer. Sets the page's `prefers-color-scheme`. |
+| `customCss` | CSS file injected into Deezer's page, re-applied live whenever you save it. Default `~/.config/globalplayer/deezer.css` if that file exists. |
+| `disableAnimations` | Turns off animations and transitions. |
+| `disableHardwareAcceleration` | Runs the window without the GPU, for driver problems. |
+| `devtools` | F12 / Ctrl+Shift+I (and a toolbar button) open the web inspector. |
+
+The window's toolbar has Back, Home, Reload, Hide (keeps playing) and Quit (stops playback).
+Deezer's own web notifications are never shown; use Global Player's instead (below).
+
+## Media keys, Plasma media controls, notifications
+
+The daemon registers Global Player as a media player (`org.mpris.MediaPlayer2.globalplayer`) while the
+radio or Deezer is the active source, so keyboard media keys, Plasma's Media Player widget and the lock
+screen controls work: play/pause, next/previous (next/previous station on radio), volume, track and cover
+art. "Raise" brings up the Deezer window. While Spotify is active it steps aside, because Spotify's app
+registers its own player.
+
+Tick **Notifications** in the widget for a desktop notification when the track changes (radio and Deezer).
 
 **Writing a plugin:** drop a `.py` file in `~/.config/globalplayer/services/` that defines
 `PLUGIN_CLASS`, a subclass of `services.MprisServicePlugin` (or `ServicePlugin`), then restart

@@ -88,6 +88,9 @@ if [ "$DO_WIDGET" = 1 ]; then
     for m in metadata.json metadata.desktop; do
         copy_if_changed "${META_DIR}/${m}" "${PLASMOID_DST}/${m}" && WIDGET_CHANGED=1
     done
+    # Global Player icon (panel / Add Widgets / Deezer window / notifications)
+    copy_if_changed "${SRC_DIR}/globalplayer-daemon/icons/org.mooheda.globalplayer.svg" \
+        "${HOME}/.local/share/icons/hicolor/scalable/apps/org.mooheda.globalplayer.svg" && WIDGET_CHANGED=1
     [ "$WIDGET_CHANGED" = 1 ] || echo "    = up to date"
 fi
 

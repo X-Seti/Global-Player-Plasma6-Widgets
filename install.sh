@@ -382,6 +382,14 @@ elif [ "$PLASMA_VERSION" = "5" ]; then
     fi
 fi
 
+echo "[+] Installing Global Player icon"
+ICON_SRC="$(dirname "$0")/globalplayer-daemon/icons/org.mooheda.globalplayer.svg"
+if [ -f "$ICON_SRC" ]; then
+    mkdir -p "${HOME}/.local/share/icons/hicolor/scalable/apps"
+    cp -f "$ICON_SRC" "${HOME}/.local/share/icons/hicolor/scalable/apps/org.mooheda.globalplayer.svg"
+    echo "    ✓ Icon installed"
+fi
+
 echo "[+] Installing systemd --user service"
 mkdir -p "${HOME}/.config/systemd/user"
 if [ -f "$(dirname "$0")/gpd.service" ]; then

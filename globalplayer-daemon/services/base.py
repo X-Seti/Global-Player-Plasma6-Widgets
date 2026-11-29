@@ -48,8 +48,10 @@ class ServiceContext:
             return path
         blob = self.http_get_binary(url)
         if blob:
-            with open(path, "wb") as f:
+            tmp = f"{path}.{os.getpid()}.{id(blob)}.tmp"
+            with open(tmp, "wb") as f:
                 f.write(blob)
+            os.replace(tmp, path)
             return path
         return ""
 
@@ -111,6 +113,15 @@ class ServicePlugin:
 
     def set_volume(self, percent):
         """0..100"""
+
+    def wants_global_mpris(self):
+        """True if the daemon's own MPRIS player (org.mpris.MediaPlayer2.globalplayer) should
+        represent this service. False for services whose own app already exposes MPRIS."""
+        return False
+
+    def raise_window(self):
+        """Bring the service's window to the front (MPRIS Raise). Return True if handled."""
+        return False
 
     def list_items(self):
         """Browsable items: [{"id": str, "title": str, "subtitle": str}]"""

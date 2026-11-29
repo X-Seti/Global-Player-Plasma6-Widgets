@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Global Player
 Comment=Listen to Global Player stations (dynamic + static list)
-Icon=audio-headphones
+Icon=org.mooheda.globalplayer
 Type=Service
 ServiceTypes=Plasma/Applet
 

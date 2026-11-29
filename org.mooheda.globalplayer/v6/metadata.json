@@ -8,7 +8,7 @@
         ],
         "Category": "Multimedia",
         "Description": "Listen to Global Player stations (dynamic + static list)",
-        "Icon": "audio-headphones",
+        "Icon": "org.mooheda.globalplayer",
         "Id": "org.mooheda.globalplayer",
         "Name": "Global Player",
         "Version": "3.3.0",

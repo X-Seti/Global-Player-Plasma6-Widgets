@@ -4,7 +4,10 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Window
 import QtMultimedia
+import QtCore
+import Qt.labs.folderlistmodel
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components 3.0 as PC3
 import org.kde.plasma.plasmoid
@@ -53,8 +56,23 @@ PlasmoidItem {
         return out
     }
     property bool isPlaying: mediaMode
-        ? (mediaPlayer.playbackState === MediaPlayer.PlayingState)
+        ? (mediaPlayer.playbackState === MediaPlayer.PlayingState || cameraActive)
         : (playState === "Playing")
+
+    // ---- Media / Stream mode: queue + playlists + cameras (daemon media.py) ----
+    property var mediaQueue: ({ "name": "", "path": "", "items": [], "dirty": false })
+    property int mediaIndex: -1
+    property var mediaPlaylists: []
+    property var mediaCameras: []
+    property string playlistDir: ""
+    property bool mediaRepeat: false
+    property url browseFolder: StandardPaths.writableLocation(StandardPaths.MusicLocation)
+    // webcam (Qt Multimedia capture) and video placement
+    property bool cameraActive: false
+    property bool videoPopout: false
+    property var popupVideoItem: null          // VideoOutput inside the popup (set by it)
+    property var videoTarget: videoPopout ? popoutVideo : popupVideoItem
+    property bool mediaHasVideo: cameraActive || mediaPlayer.hasVideo
 
     property int volumeValue: 80
     property int playDelayValue: 0
@@ -64,11 +82,16 @@ PlasmoidItem {
         if (!mediaSource || mediaSource.length === 0)
             return "No media selected"
         var s = mediaSource
+        if (s.indexOf("v4l2://") === 0)
+            return "Webcam " + s.substring(7)
         if (s.indexOf("file://") === 0) {
             s = s.substring(7)
             var parts = s.split("/")
-            return parts[parts.length - 1] || s
+            s = parts[parts.length - 1] || s
+        } else {
+            s = s.replace(/\/\/[^\/@]*@/, "//")      // never show camera passwords
         }
+        try { s = decodeURIComponent(s) } catch (e) {}   // %20 -> space etc.
         return s
     }
 
@@ -113,22 +136,39 @@ PlasmoidItem {
 
     property var playedSongs: []
 
+    // Plasma's own panel tooltip (shown below the icon). The compact icon has no
+    // tooltip of its own, so nothing covers the icon while you use it.
     toolTipSubText: {
-        if (mediaMode) {
-            if (isPlaying) return "Media: " + mediaSourceDisplay
-            return "Media mode - " + (mediaSource.length ? "Ready" : "Idle")
-        }
-        if (!daemonConnected) return "Daemon not connected"
-        if (serviceMode) return serviceName + ": " + playState
-        if (playState === "Playing" && selectedStation)
-            return "Playing: " + selectedStation
-        return playState
+        var lines = []
+        var source
+        if (mediaMode) source = "Media"
+        else if (serviceMode) source = serviceName
+        else source = selectedStation || "Radio"
+        var status = (!mediaMode && !daemonConnected) ? "Disconnected" : playState
+        if (nowArtist || nowTitle)
+            lines.push(nowArtist && nowTitle ? nowArtist + " - " + nowTitle : (nowTitle || nowArtist))
+        else if (mediaMode && mediaSource.length)
+            lines.push(mediaSourceDisplay)
+        if (nowShow !== "") lines.push((serviceMode ? "Album: " : "Show: ") + nowShow)
+        lines.push(source + ": " + status)
+        if (errorMessage !== "") lines.push(errorMessage)
+        return lines.join("\n")
     }
 
     ListModel { id: playedSongsModel }
 
     MediaPlayer {
         id: mediaPlayer
+        videoOutput: root.cameraActive ? null : root.videoTarget
+        onMediaStatusChanged: {
+            // Next item in the queue when a file ends
+            if (mediaStatus === MediaPlayer.EndOfMedia && root.mediaMode && root.mediaIndex >= 0) {
+                var n = root.mediaQueue.items.length
+                if (root.mediaIndex + 1 < n) root.playQueueIndex(root.mediaIndex + 1)
+                else if (root.mediaRepeat && n > 0) root.playQueueIndex(0)
+            }
+        }
+        onHasVideoChanged: if (hasVideo) root.showVideoTab()
         audioOutput: AudioOutput {
             id: mediaAudio
             volume: root.volumeValue / 100.0
@@ -166,6 +206,56 @@ PlasmoidItem {
         }
     }
 
+    // ---- Local webcams ----
+    MediaDevices { id: mediaDevices }
+    CaptureSession {
+        id: captureSession
+        camera: Camera {
+            id: webcam
+            active: false
+            onErrorOccurred: function(error, errorString) {
+                root.errorMessage = "Camera: " + errorString
+                root.stopWebcam()
+            }
+        }
+        videoOutput: root.cameraActive ? root.videoTarget : null
+    }
+
+    // ---- Pop-out video window (resizable; F / F11 / double-click = fullscreen) ----
+    Window {
+        id: videoWindow
+        title: "Global Player — " + (root.nowTitle || root.mediaSourceDisplay)
+        width: 960
+        height: 540
+        minimumWidth: 320
+        minimumHeight: 180
+        color: "black"
+        visible: root.videoPopout
+        onClosing: function(close) { root.videoPopout = false }
+        function toggleFullScreen() {
+            if (visibility === Window.FullScreen) showNormal()
+            else showFullScreen()
+        }
+        VideoOutput {
+            id: popoutVideo
+            anchors.fill: parent
+            fillMode: VideoOutput.PreserveAspectFit
+        }
+        MouseArea {
+            anchors.fill: parent
+            onDoubleClicked: videoWindow.toggleFullScreen()
+        }
+        Shortcut { sequences: ["F", "F11"]; onActivated: videoWindow.toggleFullScreen() }
+        Shortcut { sequence: "Space"; onActivated: root.togglePlay() }
+        Shortcut {
+            sequence: "Escape"
+            onActivated: {
+                if (videoWindow.visibility === Window.FullScreen) videoWindow.showNormal()
+                else root.videoPopout = false
+            }
+        }
+    }
+
     Timer {
         id: startupTimer
         interval: 1000
@@ -189,7 +279,7 @@ PlasmoidItem {
 
     Timer {
         id: pollTimer
-        interval: serviceMode ? 2000 : 10000
+        interval: serviceMode ? 2000 : 5000
         running: daemonConnected && !mediaMode
         repeat: true
         onTriggered: {
@@ -251,6 +341,8 @@ PlasmoidItem {
                     refreshStations()
                 }
                 getState()
+            } else if (daemonConnected) {
+                mediaRequest({ "op": "state" })
             }
         }
     }
@@ -289,6 +381,16 @@ PlasmoidItem {
                             hasDaemonLevels = false
                     }
                 } catch (eLv) {}
+                disconnectSource(sourceName)
+                return
+            }
+
+            if (sourceName.indexOf("MediaRequest") !== -1) {
+                try {
+                    if (out.length > 0) handleMediaReply(JSON.parse(out))
+                } catch (eMr) {
+                    console.log("Error parsing MediaRequest reply:", eMr, out.substring(0, 200))
+                }
                 disconnectSource(sourceName)
                 return
             }
@@ -570,16 +672,94 @@ PlasmoidItem {
         return s
     }
 
-    function playMediaSource(src) {
+    // ---- Media / Stream: requests to the daemon (base64 so file names are shell-safe) ----
+    function mediaRequest(req) {
+        if (!daemonConnected) {
+            errorMessage = "Daemon not connected - playlists and cameras need gpd.service"
+            return
+        }
+        qdbusCall("MediaRequest", [Qt.btoa(encodeURIComponent(JSON.stringify(req)))])
+    }
+    function handleMediaReply(r) {
+        if (r.error) errorMessage = r.error
+        else if (errorMessage !== "" && r.ok) errorMessage = ""
+        if (r.queue) {
+            var samePath = r.queue.path === mediaQueue.path
+            mediaQueue = r.queue
+            if (r.op === "load" || r.op === "clear" || (r.op === "new"))
+                mediaIndex = -1
+            else if (mediaIndex >= mediaQueue.items.length)
+                mediaIndex = -1
+        }
+        if (r.playlists) mediaPlaylists = r.playlists
+        if (r.cameras) mediaCameras = r.cameras
+        if (r.playlistDir) playlistDir = r.playlistDir
+        if (r.playIndex !== undefined) playQueueIndex(r.playIndex)
+    }
+    function playQueueIndex(i) {
+        var items = mediaQueue.items
+        if (i < 0 || i >= items.length) return
+        mediaIndex = i
+        var it = items[i]
+        if (it.kind === "webcam") {
+            startWebcam(("" + it.url).replace(/^v4l2:\/\//, ""), it.title)
+            return
+        }
+        stopWebcam()
+        playMediaSource(it.playUrl || it.url, it.title)
+    }
+    // QCameraDevice.id is a QByteArray (ArrayBuffer in JS) - turn it into a string
+    function cameraDeviceId(dev) {
+        if (!dev) return ""
+        var id = dev.id
+        if (typeof id === "string") return id
+        try {
+            var a = new Uint8Array(id), s = ""
+            for (var k = 0; k < a.length; k++) s += String.fromCharCode(a[k])
+            return s
+        } catch (e) { return "" + id }
+    }
+    function startWebcam(deviceId, title) {
+        var inputs = mediaDevices.videoInputs
+        var dev = null
+        for (var k = 0; k < inputs.length; k++)
+            if (cameraDeviceId(inputs[k]) === deviceId || (!deviceId && k === 0)) dev = inputs[k]
+        if (!dev) {
+            errorMessage = "Webcam not found: " + deviceId
+            return
+        }
+        mediaPlayer.stop()
+        webcam.cameraDevice = dev
+        cameraActive = true
+        webcam.active = true
+        mediaSource = "v4l2://" + cameraDeviceId(dev)
+        nowTitle = title || dev.description
+        nowArtist = "Webcam"
+        artworkUrl = ""
+        errorMessage = ""
+        playState = "Playing"
+        showVideoTab()
+    }
+    function stopWebcam() {
+        if (!cameraActive) return
+        webcam.active = false
+        cameraActive = false
+        playState = "Stopped"
+    }
+    signal videoTabRequested()
+    function showVideoTab() { videoTabRequested() }
+
+    function playMediaSource(src, title) {
         var url = normalizeMediaSource(src || mediaSource)
         if (!url.length) {
             errorMessage = "Enter a local path or stream URL first"
             return
         }
+        stopWebcam()
         mediaSource = url
         errorMessage = ""
         nowArtist = ""
-        nowTitle = ""
+        nowTitle = title || ""
         artworkUrl = ""
         mediaPlayer.source = url
         mediaPlayer.play()
@@ -595,10 +775,14 @@ PlasmoidItem {
             return
         }
         if (mediaMode) {
-            if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
+            if (cameraActive)
+                stopWebcam()
+            else if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
                 mediaPlayer.pause()
             else if (mediaPlayer.playbackState === MediaPlayer.PausedState)
                 mediaPlayer.play()
+            else if (mediaSource.length === 0 && mediaQueue.items.length > 0)
+                playQueueIndex(Math.max(0, mediaIndex))
             else
                 playMediaSource(mediaSource)
             return
@@ -657,6 +841,7 @@ PlasmoidItem {
             return
         }
         if (mediaMode) {
+            stopWebcam()
             mediaPlayer.stop()
             playState = "Stopped"
             return
@@ -670,7 +855,12 @@ PlasmoidItem {
             serviceCommand("next")
             return
         }
-        if (mediaMode || stationsModel.length === 0) return
+        if (mediaMode) {
+            var n = mediaQueue.items.length
+            if (n > 0) playQueueIndex(mediaIndex + 1 < n ? mediaIndex + 1 : 0)
+            return
+        }
+        if (stationsModel.length === 0) return
         stationIndex = (stationIndex + 1) % stationsModel.length
         playCurrent()
     }
@@ -680,13 +870,20 @@ PlasmoidItem {
             serviceCommand("previous")
             return
         }
-        if (mediaMode || stationsModel.length === 0) return
+        if (mediaMode) {
+            var n = mediaQueue.items.length
+            if (n > 0) playQueueIndex(mediaIndex > 0 ? mediaIndex - 1 : n - 1)
+            return
+        }
+        if (stationsModel.length === 0) return
         stationIndex = (stationIndex - 1 + stationsModel.length) % stationsModel.length
         playCurrent()
     }
 
     function switchMode() {
         if (mediaMode) {
+            stopWebcam()
+            videoPopout = false
             if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
                 mediaPlayer.pause()
         } else if (playState === "Playing") {
@@ -704,12 +901,14 @@ PlasmoidItem {
             if (serviceMode) refreshServiceItems()
             else refreshStations()
             getState()
+        } else {
+            mediaRequest({ "op": "state" })
         }
     }
 
     function addToHistory(song, artist) {
         var newSong = {
-            "time": new Date().toLocaleTimeString(),
+            "time": Qt.formatTime(new Date(), "hh:mm"),
             "song": song || "Unknown Song",
             "artist": artist || "Unknown Artist",
             "station": mediaMode ? "Local/Stream" : (serviceMode ? serviceName : selectedStation)
@@ -794,11 +993,13 @@ PlasmoidItem {
                 visible: status === Image.Ready && root.artworkUrl.toString() !== ""
             }
 
+            // Global Player's own icon when there's no cover art
             Kirigami.Icon {
                 anchors.centerIn: parent
-                source: mediaMode ? "folder-music" : "radio"
-                width: parent.width * 0.55
-                height: parent.height * 0.55
+                source: "org.mooheda.globalplayer"
+                fallback: mediaMode ? "folder-music" : (serviceMode ? "audio-x-generic" : "radio")
+                width: parent.width * 0.8
+                height: parent.height * 0.8
                 visible: root.artworkUrl.toString() === ""
                          || compactCoverArt.status !== Image.Ready
             }
@@ -823,7 +1024,6 @@ PlasmoidItem {
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-            hoverEnabled: true
             onClicked: function(mouse) {
                 if (mouse.button === Qt.LeftButton) togglePlay()
                 else if (mouse.button === Qt.RightButton) nextStation()
@@ -836,28 +1036,15 @@ PlasmoidItem {
                 else nextStation()
                 wheel.accepted = true
             }
-            PC3.ToolTip {
-                text: {
-                    var t = displayTitle
-                    if (errorMessage !== "") t += "\n" + errorMessage
-                    if (nowShow !== "") t += "\nShow: " + nowShow
-                    t += "\nMode: " + (mediaMode ? "Media" : "Radio")
-                    t += "\nStatus: " + (mediaMode ? playState
-                        : (daemonConnected ? playState : "Disconnected"))
-                    return t
-                }
-                visible: parent.containsMouse && !root.expanded
-                delay: 500
-            }
         }
     }
 
     // Full panel
     fullRepresentation: ColumnLayout {
         width: PlasmaCore.Units.gridUnit * 38
-        height: PlasmaCore.Units.gridUnit * 34
+        height: PlasmaCore.Units.gridUnit * (root.mediaMode ? 46 : 34)
         Layout.preferredWidth: PlasmaCore.Units.gridUnit * 38
-        Layout.preferredHeight: PlasmaCore.Units.gridUnit * 34
+        Layout.preferredHeight: PlasmaCore.Units.gridUnit * (root.mediaMode ? 46 : 34)
         spacing: PlasmaCore.Units.smallSpacing
 
         // Error banner
@@ -920,7 +1107,9 @@ PlasmoidItem {
                 delegate: PC3.Button {
                     required property var modelData
                     text: modelData.name
-                    icon.name: modelData.icon || "audio-x-generic"
+                    // Fall back to a generic music icon if the theme lacks the service's icon
+                    Kirigami.Icon { id: svcIconProbe; source: modelData.icon || ""; visible: false }
+                    icon.name: svcIconProbe.valid ? modelData.icon : "media-playlist-audio"
                     checkable: true
                     checked: root.serviceMode && root.activeService === modelData.id
                     enabled: root.daemonConnected
@@ -1043,20 +1232,34 @@ PlasmoidItem {
             PC3.TextField {
                 id: mediaUrlField
                 Layout.fillWidth: true
-                placeholderText: "MP3 path or stream URL"
-                text: mediaSource
-                onAccepted: playMediaSource(text)
+                placeholderText: "File path, folder or stream URL"
+                text: mediaSource.indexOf("file://") === 0 ? decodeURIComponent(mediaSource.substring(7))
+                    : (mediaSource.indexOf("v4l2://") === 0 ? "" : mediaSource.replace(/\/\/[^\/@]*@/, "//"))
+                onAccepted: root.mediaRequest({ "op": "add", "paths": [text.trim()], "play": true })
             }
             PC3.Button {
-                text: "Load and Play"
+                text: "Play"
                 icon.name: "media-playback-start"
                 highlighted: true
-                onClicked: playMediaSource(mediaUrlField.text)
+                enabled: mediaUrlField.text.trim().length > 0
+                onClicked: root.mediaRequest({ "op": "add", "paths": [mediaUrlField.text.trim()], "play": true })
+                PC3.ToolTip.text: "Add to the playlist and play"
+                PC3.ToolTip.visible: hovered
+                PC3.ToolTip.delay: 600
+            }
+            PC3.Button {
+                icon.name: "list-add"
+                enabled: mediaUrlField.text.trim().length > 0
+                onClicked: root.mediaRequest({ "op": "add", "paths": [mediaUrlField.text.trim()] })
+                PC3.ToolTip.text: "Add to the playlist (folders are added with everything inside)"
+                PC3.ToolTip.visible: hovered
+                PC3.ToolTip.delay: 600
             }
             PC3.Button {
                 text: "Clear"
                 icon.name: "edit-clear"
                 onClicked: {
+                    root.stopWebcam()
                     mediaPlayer.stop()
                     mediaSource = ""
                     mediaUrlField.text = ""
@@ -1136,8 +1339,8 @@ PlasmoidItem {
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    elide: Text.ElideMiddle
+                    wrapMode: Text.Wrap               // long names without spaces still wrap
+                    elide: Text.ElideRight
                     maximumLineCount: 2
                 }
 
@@ -1157,14 +1360,15 @@ PlasmoidItem {
                     PC3.Button {
                         icon.name: "media-skip-backward"
                         onClicked: prevStation()
-                        enabled: !mediaMode && daemonConnected
-                                 && (serviceMode ? serviceRunning : stationsModel.length > 1)
+                        enabled: mediaMode ? mediaQueue.items.length > 1
+                               : daemonConnected && (serviceMode ? serviceRunning : stationsModel.length > 1)
                     }
                     PC3.Button {
                         icon.name: isPlaying ? "media-playback-pause" : "media-playback-start"
                         onClicked: togglePlay()
                         enabled: mediaMode
-                            ? (mediaSource.length > 0 || mediaUrlField.text.length > 0)
+                            ? (mediaSource.length > 0 || mediaUrlField.text.length > 0
+                               || mediaQueue.items.length > 0 || cameraActive)
                             : daemonConnected
                         highlighted: isPlaying
                     }
@@ -1177,8 +1381,8 @@ PlasmoidItem {
                     PC3.Button {
                         icon.name: "media-skip-forward"
                         onClicked: nextStation()
-                        enabled: !mediaMode && daemonConnected
-                                 && (serviceMode ? serviceRunning : stationsModel.length > 1)
+                        enabled: mediaMode ? mediaQueue.items.length > 1
+                               : daemonConnected && (serviceMode ? serviceRunning : stationsModel.length > 1)
                     }
                 }
 
@@ -1694,6 +1898,9 @@ PlasmoidItem {
                 checked: pushNotifications
                 enabled: daemonConnected && !mediaMode
                 onToggled: qdbusCall("SetNotifications", [checked ? "true" : "false"])
+                PC3.ToolTip.text: "Desktop notification when the track changes (radio and Deezer)"
+                PC3.ToolTip.visible: hovered
+                PC3.ToolTip.delay: 600
             }
             RowLayout {
                 visible: !mediaMode && !serviceMode
@@ -1735,16 +1942,18 @@ PlasmoidItem {
                 }
             }
             PC3.Button {
-                text: "Sign In"
-                icon.name: "user-identity"
+                text: serviceMode && serviceSignedIn ? "Show " + root.serviceName : "Sign In"
+                icon.name: serviceMode && serviceSignedIn ? "window" : "user-identity"
                 visible: !mediaMode && (!serviceMode || serviceCanSignIn)
                 enabled: daemonConnected
-                property bool serviceCanSignIn: {
+                property var serviceInfo: {
                     for (var i = 0; i < root.servicesModel.length; i++)
                         if (root.servicesModel[i].id === root.activeService)
-                            return root.servicesModel[i].canSignIn === true
-                    return false
+                            return root.servicesModel[i]
+                    return ({})
                 }
+                property bool serviceCanSignIn: serviceInfo.canSignIn === true
+                property bool serviceSignedIn: serviceInfo.signedIn === true
                 onClicked: {
                     if (serviceMode) {
                         qdbusCall("ServiceSignIn", [])
@@ -1753,14 +1962,609 @@ PlasmoidItem {
                         signIn()
                     }
                 }
-                // After a browser sign-in, pick up the playlists
+                // After signing in, re-check every 10 s for 3 minutes (or until signed in)
                 Timer {
                     id: signInRefreshTimer
-                    interval: 20000
-                    repeat: false
+                    interval: 10000
+                    repeat: true
+                    property int runs: 0
+                    onRunningChanged: if (running) runs = 0
                     onTriggered: {
                         refreshServices()
                         if (root.serviceMode) refreshServiceItems()
+                        if (++runs >= 18 || parent.serviceSignedIn) stop()
+                    }
+                }
+            }
+        }
+
+        // ================= Media / Stream: Video | Browse | Playlist | Cameras =================
+        ColumnLayout {
+            id: mediaPanel
+            visible: mediaMode
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: PlasmaCore.Units.gridUnit * 12
+            spacing: PlasmaCore.Units.smallSpacing
+
+            // Switch to the Video tab when a video/camera starts
+            Connections {
+                target: root
+                function onVideoTabRequested() { mediaTabs.currentIndex = 0 }
+            }
+
+            PC3.TabBar {
+                id: mediaTabs
+                Layout.fillWidth: true
+                currentIndex: 2
+                PC3.TabButton { text: "Video"; icon.name: "video-x-generic" }
+                PC3.TabButton { text: "Browse"; icon.name: "folder-open" }
+                PC3.TabButton {
+                    text: "Playlist" + (root.mediaQueue.items.length ? " (" + root.mediaQueue.items.length + ")" : "")
+                    icon.name: "view-media-playlist"
+                }
+                PC3.TabButton { text: "Cameras"; icon.name: "camera-web" }
+            }
+
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: mediaTabs.currentIndex
+
+                // ---------------------------------------------------------- Video
+                Rectangle {
+                    color: "black"
+                    radius: 3
+                    clip: true
+                    VideoOutput {
+                        id: popupVideo
+                        anchors.fill: parent
+                        fillMode: VideoOutput.PreserveAspectFit
+                        Component.onCompleted: root.popupVideoItem = popupVideo
+                        Component.onDestruction: if (root.popupVideoItem === popupVideo) root.popupVideoItem = null
+                    }
+                    PC3.Label {
+                        anchors.centerIn: parent
+                        visible: !root.mediaHasVideo || root.videoPopout
+                        color: "#888888"
+                        horizontalAlignment: Text.AlignHCenter
+                        text: root.videoPopout ? "Video is showing in its own window"
+                              : "No video - play an MP4/MKV file or a camera"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.mediaHasVideo
+                        onDoubleClicked: root.videoPopout = !root.videoPopout
+                    }
+                    Row {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 6
+                        spacing: 4
+                        PC3.Button {
+                            icon.name: root.videoPopout ? "window-close" : "window-new"
+                            text: root.videoPopout ? "Back to popup" : "Pop out"
+                            onClicked: root.videoPopout = !root.videoPopout
+                        }
+                        PC3.Button {
+                            icon.name: "view-fullscreen"
+                            text: "Fullscreen"
+                            onClicked: {
+                                root.videoPopout = true
+                                videoWindow.showFullScreen()
+                            }
+                        }
+                    }
+                }
+
+                // ---------------------------------------------------------- Browse
+                ColumnLayout {
+                    spacing: 2
+                    FolderListModel {
+                        id: folderModel
+                        folder: root.browseFolder
+                        showDirsFirst: true
+                        showDotAndDotDot: false
+                        showHidden: false
+                        caseSensitive: false
+                        sortCaseSensitive: false
+                        nameFilters: ["*.mp3", "*.flac", "*.ogg", "*.oga", "*.opus", "*.m4a", "*.aac",
+                                      "*.wav", "*.wma", "*.aiff", "*.mp4", "*.mkv", "*.webm", "*.avi",
+                                      "*.mov", "*.m4v", "*.ts", "*.m2ts", "*.mpg", "*.mpeg", "*.wmv",
+                                      "*.flv", "*.ogv", "*.m3u", "*.m3u8"]
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        PC3.ToolButton {
+                            icon.name: "go-up"
+                            enabled: folderModel.parentFolder.toString() !== ""
+                            onClicked: root.browseFolder = folderModel.parentFolder
+                            PC3.ToolTip.text: "Up"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.ToolButton {
+                            icon.name: "user-home"
+                            onClicked: root.browseFolder = StandardPaths.writableLocation(StandardPaths.HomeLocation)
+                            PC3.ToolTip.text: "Home"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.ToolButton {
+                            icon.name: "folder-music"
+                            onClicked: root.browseFolder = StandardPaths.writableLocation(StandardPaths.MusicLocation)
+                            PC3.ToolTip.text: "Music"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.ToolButton {
+                            icon.name: "folder-videos"
+                            onClicked: root.browseFolder = StandardPaths.writableLocation(StandardPaths.MoviesLocation)
+                            PC3.ToolTip.text: "Videos"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.Label {
+                            Layout.fillWidth: true
+                            text: decodeURIComponent(root.browseFolder.toString().replace(/^file:\/\//, ""))
+                            elide: Text.ElideLeft
+                            opacity: 0.7
+                            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                        }
+                        PC3.Button {
+                            icon.name: "list-add"
+                            text: "Add folder"
+                            onClicked: root.mediaRequest({ "op": "add",
+                                "paths": [decodeURIComponent(root.browseFolder.toString().replace(/^file:\/\//, ""))] })
+                            PC3.ToolTip.text: "Add every song and video in this folder (and its sub-folders) to the playlist"
+                            PC3.ToolTip.visible: hovered
+                            PC3.ToolTip.delay: 600
+                        }
+                    }
+                    ListView {
+                        id: browseList
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        model: folderModel
+                        PC3.ScrollBar.vertical: PC3.ScrollBar {}
+                        delegate: PC3.ItemDelegate {
+                            width: browseList.width
+                            property bool isPlaylist: !fileIsDir && /\.m3u8?$/i.test(fileName)
+                            property bool isVideo: /\.(mp4|mkv|webm|avi|mov|m4v|ts|m2ts|mpg|mpeg|wmv|flv|ogv)$/i.test(fileName)
+                            contentItem: RowLayout {
+                                spacing: 6
+                                Kirigami.Icon {
+                                    source: fileIsDir ? "folder" : (isPlaylist ? "view-media-playlist"
+                                            : (isVideo ? "video-x-generic" : "audio-x-generic"))
+                                    Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
+                                    Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                }
+                                PC3.Label {
+                                    text: fileName
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideMiddle
+                                }
+                                PC3.ToolButton {
+                                    icon.name: "list-add"
+                                    onClicked: root.mediaRequest({ "op": "add", "paths": [filePath] })
+                                    PC3.ToolTip.text: fileIsDir ? "Add this folder to the playlist" : "Add to the playlist"
+                                    PC3.ToolTip.visible: hovered
+                                    PC3.ToolTip.delay: 600
+                                }
+                            }
+                            onClicked: {
+                                if (fileIsDir) root.browseFolder = fileUrl
+                                else if (isPlaylist) {
+                                    root.mediaRequest({ "op": "load", "path": filePath, "play": true })
+                                    mediaTabs.currentIndex = 2
+                                } else root.mediaRequest({ "op": "add", "paths": [filePath], "play": true })
+                            }
+                        }
+                        PC3.Label {
+                            anchors.centerIn: parent
+                            visible: browseList.count === 0
+                            text: "No folders or media files here"
+                            opacity: 0.6
+                        }
+                    }
+                }
+
+                // ---------------------------------------------------------- Playlist
+                ColumnLayout {
+                    spacing: 2
+                    property bool confirmDelete: false
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !saveAsRow.visible && !parent.confirmDelete
+                        PC3.ComboBox {
+                            id: playlistCombo
+                            Layout.fillWidth: true
+                            model: root.mediaPlaylists
+                            textRole: "name"
+                            currentIndex: -1
+                            displayText: (root.mediaQueue.name || "Unsaved playlist")
+                                         + (root.mediaQueue.dirty ? " *" : "")
+                            onActivated: function(idx) {
+                                var pl = root.mediaPlaylists[idx]
+                                if (pl) root.mediaRequest({ "op": "load", "path": pl.path })
+                                currentIndex = -1
+                            }
+                            PC3.ToolTip.text: root.playlistDir !== "" ? "Saved playlists in " + root.playlistDir : ""
+                            PC3.ToolTip.visible: hovered && root.playlistDir !== ""
+                            PC3.ToolTip.delay: 800
+                        }
+                        PC3.ToolButton {
+                            icon.name: "document-new"
+                            onClicked: root.mediaRequest({ "op": "clear" })
+                            PC3.ToolTip.text: "New (empty) playlist"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.ToolButton {
+                            icon.name: "document-save"
+                            enabled: root.mediaQueue.items.length > 0
+                            onClicked: {
+                                if (root.mediaQueue.path) root.mediaRequest({ "op": "save" })
+                                else { saveAsField.text = ""; saveAsRow.visible = true; saveAsField.forceActiveFocus() }
+                            }
+                            PC3.ToolTip.text: root.mediaQueue.path ? "Save" : "Save as…"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.ToolButton {
+                            icon.name: "document-save-as"
+                            enabled: root.mediaQueue.items.length > 0
+                            onClicked: { saveAsField.text = root.mediaQueue.name; saveAsRow.visible = true; saveAsField.forceActiveFocus() }
+                            PC3.ToolTip.text: "Save as…"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.ToolButton {
+                            icon.name: "edit-delete"
+                            enabled: root.mediaQueue.path !== ""
+                            onClicked: parent.parent.confirmDelete = true
+                            PC3.ToolTip.text: "Delete this playlist file (moves it to the Trash)"
+                            PC3.ToolTip.visible: hovered
+                        }
+                        PC3.ToolButton {
+                            icon.name: "media-playlist-repeat"
+                            checkable: true
+                            checked: root.mediaRepeat
+                            onToggled: root.mediaRepeat = checked
+                            PC3.ToolTip.text: "Repeat playlist"
+                            PC3.ToolTip.visible: hovered
+                        }
+                    }
+                    RowLayout {
+                        id: saveAsRow
+                        visible: false
+                        Layout.fillWidth: true
+                        PC3.TextField {
+                            id: saveAsField
+                            Layout.fillWidth: true
+                            placeholderText: "Playlist name"
+                            onAccepted: saveAsOk.clicked()
+                        }
+                        PC3.Button {
+                            id: saveAsOk
+                            text: "Save"
+                            icon.name: "document-save"
+                            enabled: saveAsField.text.trim().length > 0
+                            onClicked: {
+                                root.mediaRequest({ "op": "save", "name": saveAsField.text.trim(), "overwrite": true })
+                                saveAsRow.visible = false
+                            }
+                        }
+                        PC3.Button {
+                            text: "Cancel"
+                            onClicked: saveAsRow.visible = false
+                        }
+                    }
+                    RowLayout {
+                        visible: parent.confirmDelete
+                        Layout.fillWidth: true
+                        PC3.Label {
+                            Layout.fillWidth: true
+                            text: "Delete playlist \"" + root.mediaQueue.name + "\"? (Moves to the Trash)"
+                            elide: Text.ElideRight
+                        }
+                        PC3.Button {
+                            text: "Delete"
+                            icon.name: "edit-delete"
+                            onClicked: {
+                                root.mediaRequest({ "op": "deletePlaylist", "path": root.mediaQueue.path })
+                                parent.parent.confirmDelete = false
+                            }
+                        }
+                        PC3.Button {
+                            text: "Cancel"
+                            onClicked: parent.parent.confirmDelete = false
+                        }
+                    }
+                    ListView {
+                        id: queueList
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        model: root.mediaQueue.items
+                        currentIndex: root.mediaIndex
+                        PC3.ScrollBar.vertical: PC3.ScrollBar {}
+                        delegate: PC3.ItemDelegate {
+                            width: queueList.width
+                            highlighted: index === root.mediaIndex
+                            contentItem: RowLayout {
+                                spacing: 6
+                                PC3.Label {
+                                    text: (index + 1) + "."
+                                    opacity: 0.6
+                                    Layout.preferredWidth: PlasmaCore.Units.gridUnit * 1.6
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                                Kirigami.Icon {
+                                    source: index === root.mediaIndex && root.isPlaying ? "media-playback-start"
+                                          : ({ "video": "video-x-generic", "camera": "camera-video",
+                                               "webcam": "camera-web", "stream": "network-wireless" })[modelData.kind]
+                                            || "audio-x-generic"
+                                    Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
+                                    Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                }
+                                PC3.Label {
+                                    text: modelData.title
+                                    font.bold: index === root.mediaIndex
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                                PC3.ToolButton {
+                                    icon.name: "go-up"
+                                    enabled: index > 0
+                                    onClicked: {
+                                        if (root.mediaIndex === index) root.mediaIndex = index - 1
+                                        else if (root.mediaIndex === index - 1) root.mediaIndex = index
+                                        root.mediaRequest({ "op": "move", "from": index, "to": index - 1 })
+                                    }
+                                }
+                                PC3.ToolButton {
+                                    icon.name: "go-down"
+                                    enabled: index < root.mediaQueue.items.length - 1
+                                    onClicked: {
+                                        if (root.mediaIndex === index) root.mediaIndex = index + 1
+                                        else if (root.mediaIndex === index + 1) root.mediaIndex = index
+                                        root.mediaRequest({ "op": "move", "from": index, "to": index + 1 })
+                                    }
+                                }
+                                PC3.ToolButton {
+                                    icon.name: "list-remove"
+                                    onClicked: {
+                                        if (root.mediaIndex > index) root.mediaIndex -= 1
+                                        else if (root.mediaIndex === index) root.mediaIndex = -1
+                                        root.mediaRequest({ "op": "remove", "index": index })
+                                    }
+                                }
+                            }
+                            onClicked: root.playQueueIndex(index)
+                        }
+                        PC3.Label {
+                            anchors.centerIn: parent
+                            width: parent.width * 0.8
+                            visible: queueList.count === 0
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            opacity: 0.6
+                            text: "Playlist is empty. Add songs and videos from Browse, a camera from Cameras, "
+                                + "or paste a path / URL above. Pick a saved playlist from the list."
+                        }
+                    }
+                }
+
+                // ---------------------------------------------------------- Cameras
+                ColumnLayout {
+                    id: camerasPage
+                    spacing: 2
+                    property string editId: ""
+                    property bool editing: false
+                    property bool editHasPassword: false
+                    property string confirmDeleteId: ""
+                    function openForm(cam) {
+                        editId = cam ? cam.id : ""
+                        camName.text = cam ? cam.name : ""
+                        camUrl.text = cam ? cam.url : "rtsp://"
+                        camUser.text = cam ? cam.user : ""
+                        camPass.text = ""
+                        editHasPassword = cam ? cam.hasPassword : false
+                        editing = true
+                        camName.forceActiveFocus()
+                    }
+
+                    PC3.ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !camerasPage.editing
+                        ColumnLayout {
+                            width: camerasPage.width - PlasmaCore.Units.largeSpacing
+                            spacing: 2
+
+                            PC3.Label { text: "This computer"; font.bold: true }
+                            PC3.Label {
+                                visible: mediaDevices.videoInputs.length === 0
+                                text: "No webcams found"
+                                opacity: 0.6
+                            }
+                            Repeater {
+                                model: mediaDevices.videoInputs
+                                delegate: RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Kirigami.Icon {
+                                        source: "camera-web"
+                                        Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
+                                        Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                    }
+                                    PC3.Label {
+                                        text: modelData.description
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                    }
+                                    PC3.Button {
+                                        text: root.cameraActive && root.mediaSource === "v4l2://" + root.cameraDeviceId(modelData)
+                                              ? "Stop" : "View"
+                                        icon.name: text === "Stop" ? "media-playback-stop" : "media-playback-start"
+                                        onClicked: {
+                                            if (text === "Stop") root.stopWebcam()
+                                            else root.startWebcam(root.cameraDeviceId(modelData), modelData.description)
+                                        }
+                                    }
+                                    PC3.ToolButton {
+                                        icon.name: "list-add"
+                                        onClicked: root.mediaRequest({ "op": "add", "title": modelData.description,
+                                                                       "paths": ["v4l2://" + root.cameraDeviceId(modelData)] })
+                                        PC3.ToolTip.text: "Add to the playlist"
+                                        PC3.ToolTip.visible: hovered
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: PlasmaCore.Units.smallSpacing
+                                PC3.Label { text: "Network cameras"; font.bold: true; Layout.fillWidth: true }
+                                PC3.Button {
+                                    text: "Add camera"
+                                    icon.name: "list-add"
+                                    onClicked: camerasPage.openForm(null)
+                                }
+                            }
+                            PC3.Label {
+                                visible: root.mediaCameras.length === 0
+                                text: "No network cameras yet. Add an RTSP or HTTP stream, e.g. rtsp://192.168.1.50:554/stream1"
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                                opacity: 0.6
+                            }
+                            Repeater {
+                                model: root.mediaCameras
+                                delegate: RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Kirigami.Icon {
+                                        source: "camera-video"
+                                        Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
+                                        Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 0
+                                        PC3.Label { text: modelData.name; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        PC3.Label {
+                                            text: modelData.url + (modelData.user ? "  (" + modelData.user + ")" : "")
+                                            opacity: 0.6
+                                            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                                            elide: Text.ElideMiddle
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+                                    PC3.Button {
+                                        visible: camerasPage.confirmDeleteId !== modelData.id
+                                        text: "View"
+                                        icon.name: "media-playback-start"
+                                        onClicked: {
+                                            root.mediaIndex = -1
+                                            root.playMediaSource(modelData.playUrl, modelData.name)
+                                            root.showVideoTab()
+                                        }
+                                    }
+                                    PC3.ToolButton {
+                                        visible: camerasPage.confirmDeleteId !== modelData.id
+                                        icon.name: "list-add"
+                                        onClicked: root.mediaRequest({ "op": "addCamera", "id": modelData.id })
+                                        PC3.ToolTip.text: "Add to the playlist"
+                                        PC3.ToolTip.visible: hovered
+                                    }
+                                    PC3.ToolButton {
+                                        visible: camerasPage.confirmDeleteId !== modelData.id
+                                        icon.name: "document-edit"
+                                        onClicked: camerasPage.openForm(modelData)
+                                        PC3.ToolTip.text: "Edit"
+                                        PC3.ToolTip.visible: hovered
+                                    }
+                                    PC3.ToolButton {
+                                        visible: camerasPage.confirmDeleteId !== modelData.id
+                                        icon.name: "edit-delete"
+                                        onClicked: camerasPage.confirmDeleteId = modelData.id
+                                        PC3.ToolTip.text: "Remove camera"
+                                        PC3.ToolTip.visible: hovered
+                                    }
+                                    PC3.Button {
+                                        visible: camerasPage.confirmDeleteId === modelData.id
+                                        text: "Remove"
+                                        icon.name: "edit-delete"
+                                        onClicked: {
+                                            root.mediaRequest({ "op": "deleteCamera", "id": modelData.id })
+                                            camerasPage.confirmDeleteId = ""
+                                        }
+                                    }
+                                    PC3.Button {
+                                        visible: camerasPage.confirmDeleteId === modelData.id
+                                        text: "Cancel"
+                                        onClicked: camerasPage.confirmDeleteId = ""
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Add / edit form
+                    GridLayout {
+                        visible: camerasPage.editing
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: PlasmaCore.Units.smallSpacing
+                        PC3.Label { text: "Name" }
+                        PC3.TextField { id: camName; Layout.fillWidth: true; placeholderText: "Front door" }
+                        PC3.Label { text: "URL" }
+                        PC3.TextField {
+                            id: camUrl
+                            Layout.fillWidth: true
+                            placeholderText: "rtsp://192.168.1.50:554/stream1"
+                        }
+                        PC3.Label { text: "User" }
+                        PC3.TextField { id: camUser; Layout.fillWidth: true; placeholderText: "optional" }
+                        PC3.Label { text: "Password" }
+                        PC3.TextField {
+                            id: camPass
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            placeholderText: camerasPage.editHasPassword ? "unchanged" : "optional - kept in KWallet"
+                        }
+                        Item { Layout.preferredWidth: 1 }
+                        RowLayout {
+                            PC3.Button {
+                                text: "Save"
+                                icon.name: "document-save"
+                                enabled: camUrl.text.indexOf("://") > 0
+                                onClicked: {
+                                    var req = { "op": "saveCamera", "name": camName.text, "url": camUrl.text.trim(),
+                                                "user": camUser.text.trim() }
+                                    if (camerasPage.editId) req.id = camerasPage.editId
+                                    if (camPass.text.length) req.password = camPass.text
+                                    root.mediaRequest(req)
+                                    camPass.text = ""
+                                    camerasPage.editing = false
+                                }
+                            }
+                            PC3.Button {
+                                text: "Test"
+                                icon.name: "media-playback-start"
+                                enabled: camUrl.text.indexOf("://") > 0
+                                onClicked: {
+                                    var u = camUrl.text.trim()
+                                    if (camUser.text.trim() && camPass.text && u.indexOf("@") < 0)
+                                        u = u.replace("://", "://" + encodeURIComponent(camUser.text.trim()) + ":"
+                                                       + encodeURIComponent(camPass.text) + "@")
+                                    root.mediaIndex = -1
+                                    root.playMediaSource(u, camName.text || "Camera test")
+                                    root.showVideoTab()
+                                }
+                            }
+                            PC3.Button {
+                                text: "Cancel"
+                                onClicked: { camPass.text = ""; camerasPage.editing = false }
+                            }
+                        }
                     }
                 }
             }
@@ -1768,6 +2572,7 @@ PlasmoidItem {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: !mediaMode
             PC3.Label {
                 text: mediaMode ? "Media history" : "Recently Played"
                 font.bold: true
@@ -1784,6 +2589,7 @@ PlasmoidItem {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 90
+            visible: !mediaMode
             clip: true
             model: playedSongsModel
             delegate: RowLayout {

@@ -16,6 +16,8 @@ STATIC_STATIONS_FILE = os.path.join(os.path.dirname(__file__), "stations_static.
 
 from playback_mpv import MPVPlayer
 from levels import LevelMeter
+from mpris_server import MprisServer
+from media import MediaLibrary
 from services import ServiceContext, load_plugins
 
 SECRETS_FILE = os.path.join(CONFIG_DIR, "secrets.json")
@@ -93,6 +95,52 @@ def secret_read(key):
         return json.load(open(SECRETS_FILE)).get(key, "")
     except Exception:
         return ""
+
+DESKTOP_ID = "org.mooheda.globalplayer"
+DESKTOP_ENTRY = f"""[Desktop Entry]
+Type=Application
+Name=Global Player
+Comment=Radio, Deezer, Spotify and local media for KDE Plasma
+Icon={DESKTOP_ID}
+Exec=true
+NoDisplay=true
+Categories=AudioVideo;Audio;Player;
+"""
+
+
+def install_desktop_integration():
+    """Icon + hidden .desktop entry so KWin (Wayland), notifications and Plasma's media
+    controls show Global Player's icon for its windows. Only writes when changed."""
+    changed = False
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", DESKTOP_ID + ".svg")
+    targets = [
+        (os.path.expanduser(f"~/.local/share/icons/hicolor/scalable/apps/{DESKTOP_ID}.svg"), None),
+        (os.path.expanduser(f"~/.local/share/applications/{DESKTOP_ID}.desktop"), DESKTOP_ENTRY),
+    ]
+    for dst, text in targets:
+        try:
+            data = text.encode() if text is not None else open(src, "rb").read()
+            try:
+                if open(dst, "rb").read() == data:
+                    continue
+            except OSError:
+                pass
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(dst + ".tmp", dst)
+            changed = True
+        except Exception:
+            pass
+    if changed:
+        for tool in ("kbuildsycoca6", "kbuildsycoca5"):
+            try:
+                subprocess.Popen([tool], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+                break
+            except FileNotFoundError:
+                continue
+
 
 def http_get(url, headers=None, timeout=10):
     try:
@@ -197,6 +245,13 @@ class GlobalPlayerDaemon(dbus.service.Object):
         self.active_service = self.cfg.get("activeService", "radio")
         if self.active_service not in self.services:
             self.active_service = "radio"
+        # Desktop notification on track change (the widget's "Notifications" tick-box)
+        self.track_notifications = bool(self.cfg.get("trackNotifications", False))
+        # MPRIS player: media keys, Plasma media controls, lock screen
+        self.mpris = MprisServer(bus, self)
+        # Media / Stream mode: queue, M3U playlists, cameras
+        self.media = MediaLibrary(self.cfg, lambda: save_cfg(self.cfg), secret_read, secret_store,
+                                  self._log_event)
 
     @dbus.service.method("org.mooheda.gpd1", in_signature="s")
     def Play(self, stationName):
@@ -256,36 +311,20 @@ class GlobalPlayerDaemon(dbus.service.Object):
 
     @dbus.service.method("org.mooheda.gpd1", in_signature="s")
     def SetNotifications(self, enabled):
-        # This is a placeholder - in a real implementation, this would handle notification settings
-        enabled_bool = enabled.lower() in ['true', '1', 'yes', 'on']
-        self._log_event(f"Notifications {'enabled' if enabled_bool else 'disabled'}")
+        """Desktop notification when the track changes (radio and Deezer)."""
+        enabled_bool = str(enabled).lower() in ['true', '1', 'yes', 'on']
+        self.track_notifications = enabled_bool
+        self.cfg["trackNotifications"] = enabled_bool
+        save_cfg(self.cfg)
+        self._log_event(f"Track notifications {'enabled' if enabled_bool else 'disabled'}")
 
     @dbus.service.method("org.mooheda.gpd1", out_signature="s")
     def GetNowPlaying(self):
         svc = self.services.get(self.active_service)
         if svc is not None:
             return self._service_now_playing(svc)
-        md = self.player.get_metadata() or {}
-        artist = ""
-        title = ""
+        artist, title = self._radio_track()
         show = ""
-
-        # Try common metadata keys
-        if "artist" in md and "title" in md:
-            artist = md.get("artist") or ""
-            title = md.get("title") or ""
-        elif "icy-title" in md:
-            parts = (md.get("icy-title") or "").split(" - ", 1)
-            if len(parts) == 2:
-                artist, title = parts
-            else:
-                title = md.get("icy-title") or ""
-        elif "StreamTitle" in md:
-            parts = (md.get("StreamTitle") or "").split(" - ", 1)
-            if len(parts) == 2:
-                artist, title = parts
-            else:
-                title = md.get("StreamTitle") or ""
 
         # Only log on change
         track_id = f"{artist} — {title}".strip()
@@ -306,6 +345,89 @@ class GlobalPlayerDaemon(dbus.service.Object):
         }
         return json.dumps(payload)
 
+    def _radio_track(self):
+        """(artist, title) from mpv stream metadata."""
+        md = self.player.get_metadata() or {}
+        artist = ""
+        title = ""
+        if "artist" in md and "title" in md:
+            artist = md.get("artist") or ""
+            title = md.get("title") or ""
+        else:
+            for key in ("icy-title", "StreamTitle"):
+                if key in md:
+                    parts = (md.get(key) or "").split(" - ", 1)
+                    if len(parts) == 2:
+                        artist, title = parts
+                    else:
+                        title = md.get(key) or ""
+                    break
+        return artist, title
+
+    # ---- MPRIS support (called from mpris_server.py) ----------------------
+    def source_snapshot(self):
+        """Current source state for MPRIS. Runs in a background thread."""
+        svc = self.services.get(self.active_service)
+        if svc is not None:
+            if not svc.wants_global_mpris():
+                return {"publish": False, "state": "Stopped", "artist": "", "title": "",
+                        "album": "", "art": "", "source": svc.id, "raise": False}
+            st = svc.status()
+            return {"publish": True, "state": st.get("state", "Stopped"),
+                    "artist": st.get("artist", ""), "title": st.get("title", ""),
+                    "album": st.get("album", ""), "art": st.get("artworkPath", ""),
+                    "station": svc.name, "source": svc.id, "raise": True}
+        artist, title = self._radio_track() if self.player.state != "Stopped" else ("", "")
+        art = artwork_for(artist, title) if (artist or title) else ""
+        return {"publish": True, "state": self.player.state, "artist": artist,
+                "title": title or "", "album": self.station, "art": art,
+                "station": self.station, "source": "radio", "raise": False}
+
+    def _step_station(self, delta):
+        names = sorted(self.stations.keys(), key=lambda n: n.lower())
+        if not names:
+            return
+        try:
+            i = names.index(self.station)
+        except ValueError:
+            i = -1 if delta > 0 else 0
+        self.Play(names[(i + delta) % len(names)])
+
+    def mpris_command(self, cmd):
+        svc = self.services.get(self.active_service)
+        if svc is not None:
+            try:
+                svc.command(cmd)
+            except Exception as e:
+                self._log_event(f"MPRIS {cmd} on {svc.id} failed: {e}")
+            return
+        state = self.player.state
+        if cmd == "toggle":
+            cmd = "pause" if state == "Playing" else "play"
+        if cmd == "pause":
+            if state == "Playing":
+                self.Pause()
+        elif cmd == "play":
+            if state == "Paused":
+                self.Resume()
+            elif state != "Playing":
+                names = sorted(self.stations.keys(), key=lambda n: n.lower())
+                station = self.station if self.station in self.stations else (names[0] if names else "")
+                if station:
+                    self.Play(station)
+        elif cmd == "next":
+            self._step_station(1)
+        elif cmd == "previous":
+            self._step_station(-1)
+
+    def mpris_raise(self):
+        svc = self.services.get(self.active_service)
+        if svc is not None:
+            try:
+                svc.raise_window()
+            except Exception as e:
+                self._log_event(f"MPRIS raise on {svc.id} failed: {e}")
+
     @dbus.service.method("org.mooheda.gpd1", out_signature="s")
     def GetState(self):
         payload = {
@@ -313,7 +435,7 @@ class GlobalPlayerDaemon(dbus.service.Object):
             "station": self.station,
             "logging": self.logging,
             "volume": self.volume,
-            "notifications": self.cookies != "",
+            "notifications": self.track_notifications,
             "service": self.active_service
         }
         return json.dumps(payload)
@@ -390,6 +512,18 @@ app.exec() if qt_version == 6 else app.exec_()
                 self._log_event(f"SignIn failed: {p.stderr}")
         except Exception as e:
             self._log_event(f"SignIn failed or canceled: {e}")
+
+    # ---- Media / Stream mode -----------------------------------------------
+    @dbus.service.method("org.mooheda.gpd1", in_signature="s", out_signature="s")
+    def MediaRequest(self, payload):
+        """payload = base64(encodeURIComponent(JSON)) from the widget, so file names with
+        quotes, $ or non-ASCII never pass through a shell command line unescaped."""
+        import base64, urllib.parse
+        try:
+            req = json.loads(urllib.parse.unquote(base64.b64decode(str(payload)).decode("ascii")))
+        except Exception as e:
+            return json.dumps({"ok": False, "error": f"bad media request: {e}"})
+        return json.dumps(self.media.handle(req))
 
     # ---- audio levels -----------------------------------------------------
     @dbus.service.method("org.mooheda.gpd1")
@@ -524,6 +658,7 @@ app.exec() if qt_version == 6 else app.exec_()
             f.write(f"{timestamp} | {text}\n")
 
 def main():
+    install_desktop_integration()
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
     name = dbus.service.BusName("org.mooheda.gpd", bus)

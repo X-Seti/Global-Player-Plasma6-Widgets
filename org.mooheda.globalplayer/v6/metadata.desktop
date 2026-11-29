@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Global Player
 Comment=
-Icon=audio-headphones
+Icon=org.mooheda.globalplayer
 Type=Service
 ServiceTypes=Plasma/Applet
 

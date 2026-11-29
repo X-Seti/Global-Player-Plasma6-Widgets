@@ -7,6 +7,9 @@ PLAYER_IFACE = "org.mpris.MediaPlayer2.Player"
 PROPS_IFACE = "org.freedesktop.DBus.Properties"
 PATH = "/org/mpris/MediaPlayer2"
 TIMEOUT = 1.0
+# Global Player's own MPRIS player (mpris_server.py). Never query it from here: the daemon
+# would make a blocking call to itself and hang.
+OWN_NAME = PREFIX + "globalplayer"
 
 
 def _plain(v):
@@ -31,7 +34,7 @@ class MprisPlayer:
     def __init__(self, bus, name):
         self.bus = bus
         self.name = name
-        self._obj = bus.get_object(name, PATH)
+        self._obj = bus.get_object(name, PATH, introspect=False)
 
     def _get(self, iface, prop, default=None):
         try:
@@ -72,7 +75,8 @@ def list_players(bus):
         names = bus.list_names()
     except Exception:
         return []
-    return sorted(str(n) for n in names if str(n).startswith(PREFIX))
+    return sorted(str(n) for n in names
+                  if str(n).startswith(PREFIX) and not str(n).startswith(OWN_NAME))
 
 
 def find_player(bus, names=(), url_matches=()):
