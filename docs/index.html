@@ -22,51 +22,67 @@
   font-stretch: 62% 125%;
   font-display: swap;
 }
-:root {
-  --paper: #eceef6;      /* cool lavender-grey page */
-  --panel: #ffffff;
-  --ink: #1f1c3d;        /* indigo ink */
-  --ink-soft: #545175;
-  --violet: #6b46f2;     /* icon violet */
-  --teal: #12839f;       /* icon teal, darkened for text contrast */
-  --rule: #cfd2e4;
-  --meter-bg: #1d1f2e;   /* the widget's meter well */
+:root { color-scheme: dark;
+  --text: #ffffff;
+  --text-soft: #d9d3f2;       /* secondary text on the dark panel */
+  --violet: #b79bff;          /* links on dark: the icon violet, lifted for contrast */
+  --violet-btn: #7048f6;      /* button fill */
+  --teal: #6fdcf2;            /* icon teal, lifted for contrast */
+  --sheet: rgba(13, 8, 30, 0.74);
+  --line: rgba(255, 255, 255, 0.16);
+  --meter-bg: rgba(8, 6, 20, 0.82);
   --font: "Archivo", "Inter", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; background: #12061f; }
 body {
   margin: 0;
-  background: var(--paper);
-  color: var(--ink);
+  color: var(--text);
   font-family: var(--font);
   font-size: 1.0625rem;
-  line-height: 1.6;
+  line-height: 1.65;
   font-stretch: 100%;
+}
+/* the desktop wallpaper, fixed behind everything (a fixed layer also works on phones) */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: #12061f url("assets/background.jpg") center / cover no-repeat;
+  background-image: image-set(url("assets/background.webp") type("image/webp"), url("assets/background.jpg") type("image/jpeg"));
 }
 a { color: var(--violet); text-underline-offset: 0.18em; }
 a:hover { color: var(--teal); }
 :focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-radius: 4px; }
 img { max-width: 100%; height: auto; display: block; }
+code { font: .92em ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; }
 
 .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
+
+/* dimmed reading panel over the wallpaper */
+.sheet {
+  background: var(--sheet);
+  -webkit-backdrop-filter: blur(6px) saturate(115%);
+  backdrop-filter: blur(6px) saturate(115%);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: clamp(1.4rem, 4vw, 3.2rem);
+}
 
 /* ---------- header ---------- */
 .top {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding-block: 1.1rem;
+  padding-block: 1.3rem;
 }
-.brand { display: flex; align-items: center; gap: .7rem; text-decoration: none; color: var(--ink); }
-.brand img { width: 40px; height: 40px; }
-.brand span { font-weight: 800; font-stretch: 125%; font-size: 1.15rem; letter-spacing: -0.01em; }
+.brand { display: flex; align-items: center; gap: .7rem; text-decoration: none; color: var(--text); }
+.brand img { width: 42px; height: 42px; }
+.brand span { font-weight: 800; font-stretch: 125%; font-size: 1.15rem; letter-spacing: -0.01em; text-shadow: 0 1px 12px rgba(0,0,0,.5); }
 .top nav { display: flex; gap: 1.4rem; font-size: .98rem; }
-.top nav a { color: var(--ink); text-decoration: none; font-weight: 600; }
-.top nav a:hover { color: var(--violet); text-decoration: underline; }
+.top nav a { color: var(--text); text-decoration: none; font-weight: 600; text-shadow: 0 1px 12px rgba(0,0,0,.6); }
+.top nav a:hover { color: var(--teal); text-decoration: underline; }
 
 /* ---------- hero ---------- */
 .hero {
   display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 3.5rem; align-items: center;
-  padding-block: 2.5rem 1.5rem;
+  padding-block: 0 1.5rem;
 }
 .hero h1 {
   margin: 0 0 1.1rem;
@@ -77,23 +93,23 @@ img { max-width: 100%; height: auto; display: block; }
   letter-spacing: -0.025em;
   max-width: 16ch;
 }
-.hero .lede { font-size: 1.22rem; color: var(--ink-soft); max-width: 46ch; margin: 0 0 1.8rem; }
+.hero .lede { font-size: 1.22rem; color: var(--text-soft); max-width: 46ch; margin: 0 0 1.8rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .8rem; }
 .btn {
   display: inline-block; padding: .82rem 1.25rem; border-radius: 10px;
   font-weight: 700; text-decoration: none; font-size: 1rem; line-height: 1.2;
-  border: 2px solid var(--violet);
+  border: 2px solid var(--violet-btn);
 }
-.btn-main { background: var(--violet); color: #fff; }
-.btn-main:hover { background: #5631dc; border-color: #5631dc; color: #fff; }
-.btn-alt { color: var(--violet); background: transparent; }
-.btn-alt:hover { background: #fff; color: var(--violet); }
+.btn-main { background: var(--violet-btn); color: #fff; }
+.btn-main:hover { background: #8a68ff; border-color: #8a68ff; color: #fff; }
+.btn-alt { color: #fff; border-color: rgba(255,255,255,.7); background: transparent; }
+.btn-alt:hover { background: rgba(255,255,255,.12); color: #fff; }
 .shot {
   margin: 0;
   justify-self: end;
   width: min(100%, 380px);
   border-radius: 14px;
-  box-shadow: 0 30px 60px -30px rgba(31, 28, 61, .55), 0 0 0 1px rgba(31, 28, 61, .12);
+  box-shadow: 0 30px 60px -24px rgba(0, 0, 0, .8), 0 0 0 1px rgba(255, 255, 255, .14);
   overflow: hidden;
   background: #1b1d27;
 }
@@ -103,12 +119,12 @@ img { max-width: 100%; height: auto; display: block; }
 .meter {
   margin-block: 1.5rem 0;
   background: var(--meter-bg);
+  border: 1px solid var(--line);
   border-radius: 14px;
   padding: 1.1rem 1.3rem .9rem;
-  color: #9a9db4;
 }
 .meter canvas { width: 100%; height: 112px; display: block; }
-.meter p { margin: .5rem 0 0; font-size: .86rem; color: #9a9db4; }
+.meter p { margin: .5rem 0 0; font-size: .86rem; color: #a9a4c8; }
 
 /* ---------- sections ---------- */
 section { padding-block: 4rem 0; }
@@ -117,46 +133,51 @@ h2 {
   font-size: clamp(1.7rem, 3vw, 2.35rem);
   font-weight: 800; font-stretch: 118%; letter-spacing: -0.02em; line-height: 1.1;
 }
-.sources { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink); }
+.sources { list-style: none; margin: 0; padding: 0; border-top: 2px solid rgba(255,255,255,.85); }
 .sources li {
   display: grid; grid-template-columns: 14rem 1fr; gap: 1.5rem;
-  padding: 1.15rem 0; border-bottom: 1px solid var(--rule);
+  padding: 1.15rem 0; border-bottom: 1px solid var(--line);
 }
 .sources h3 { margin: 0; font-size: 1.25rem; font-weight: 800; font-stretch: 112%; }
-.sources p { margin: 0; max-width: 62ch; }
+.sources p { margin: 0; max-width: 62ch; color: var(--text-soft); }
 
 .desktop { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; }
 .desktop h3 { margin: 0 0 .35rem; font-size: 1.1rem; font-weight: 800; color: var(--teal); }
-.desktop p { margin: 0; color: var(--ink-soft); }
+.desktop p { margin: 0; color: var(--text-soft); }
 
 .install { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; }
+.install h3 { margin: 0 0 1rem; font-size: 1.2rem; font-weight: 800; font-stretch: 110%; }
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-.steps li { counter-increment: step; position: relative; padding: 0 0 1.2rem 3rem; }
+.steps li { counter-increment: step; position: relative; padding: 0 0 1.2rem 3rem; color: var(--text-soft); }
 .steps li::before {
   content: counter(step); position: absolute; left: 0; top: -.1rem;
   width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center;
-  background: var(--violet); color: #fff; font-weight: 800; font-size: .95rem;
+  background: var(--violet-btn); color: #fff; font-weight: 800; font-size: .95rem;
 }
-.steps strong { font-weight: 750; }
+.steps strong { font-weight: 750; color: var(--text); }
 pre {
   margin: .8rem 0 1rem; padding: 1rem 1.1rem; overflow-x: auto;
-  background: var(--panel); border: 1px solid var(--rule); border-radius: 10px;
-  font: .92rem/1.55 ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; color: var(--ink);
+  background: rgba(0, 0, 0, .45); border: 1px solid var(--line); border-radius: 10px;
+  font: .92rem/1.55 ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; color: #f1edff;
 }
-.note { color: var(--ink-soft); font-size: .96rem; }
+.note { color: var(--text-soft); font-size: .96rem; }
 
 .gallery { display: flex; flex-wrap: wrap; gap: 1.5rem; }
 .gallery figure { margin: 0; width: min(100%, 340px); }
-.gallery img { border-radius: 12px; box-shadow: 0 0 0 1px rgba(31, 28, 61, .14); }
-.gallery figcaption { font-size: .9rem; color: var(--ink-soft); margin-top: .45rem; }
+.gallery img { border-radius: 12px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); }
+.gallery figcaption { font-size: .9rem; color: var(--text-soft); margin-top: .45rem; }
 
 /* ---------- footer ---------- */
-footer { margin-top: 5rem; padding-block: 2rem 3rem; border-top: 1px solid var(--rule); color: var(--ink-soft); font-size: .92rem; }
+footer.sheet { margin-block: 1.5rem 2.5rem; padding-block: 1.6rem; color: var(--text-soft); font-size: .92rem; }
 footer p { margin: .3rem 0; max-width: 80ch; }
 
 /* grid children may shrink below their content (long code lines scroll inside <pre>) */
 .hero > *, .install > *, .desktop > *, .sources li > * { min-width: 0; }
-.install h3 { margin: 0 0 1rem; font-size: 1.2rem; font-weight: 800; font-stretch: 110%; }
+
+/* no blur support: make the panel a little darker instead */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sheet { background: rgba(13, 8, 30, 0.86); }
+}
 
 /* ---------- small screens ---------- */
 @media (max-width: 860px) {
@@ -165,6 +186,7 @@ footer p { margin: .3rem 0; max-width: 80ch; }
   .sources li { grid-template-columns: 1fr; gap: .3rem; }
   .desktop, .install { grid-template-columns: 1fr; gap: 1.6rem; }
   .top nav { gap: 1rem; }
+  .wrap { width: min(1120px, 100% - 1.5rem); }
 }
 @media (max-width: 520px) {
   .top nav a.hide-small { display: none; }
@@ -187,7 +209,7 @@ footer p { margin: .3rem 0; max-width: 80ch; }
 </header>
 
 <main id="top">
-  <div class="wrap">
+  <div class="wrap sheet">
     <div class="hero">
       <div>
         <h1>Radio, Deezer, Spotify and your own media in one Plasma widget</h1>
@@ -297,7 +319,7 @@ cd Global-Player-Plasma6-Widgets
   </div>
 </main>
 
-<footer class="wrap">
+<footer class="wrap sheet">
   <p><a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets">Source code</a>,
     <a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets/issues">report a problem</a> and
     <a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets/blob/main/support/FIX_SUMMARY.md">change log</a> on GitHub.</p>
@@ -358,7 +380,7 @@ const SCREENSHOTS = [
     ctx.textBaseline = "middle";
     for (let ch = 0; ch < 2; ch++) {
       const y = ch * (bh + gap / 2);
-      ctx.fillStyle = "#2a2d3f"; ctx.fillRect(mx, y, mw, bh);
+      ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(mx, y, mw, bh);
       const filled = mw * level[ch];
       ctx.fillStyle = grad;
       for (let x = 0; x < filled; x += 7) ctx.fillRect(mx + x, y, Math.min(6, filled - x), bh);
