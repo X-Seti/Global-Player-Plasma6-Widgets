@@ -13,6 +13,9 @@ ARTWORK_DIR = os.path.join(CACHE_DIR, "artwork")
 LOG_DIR = os.path.expanduser("~/globalplayer")
 LOG_FILE = os.path.join(LOG_DIR, "gp.logs")
 STATIC_STATIONS_FILE = os.path.join(os.path.dirname(__file__), "stations_static.json")
+# A station list of your own in ~/.config wins over the bundled one (the daemon may be
+# running from inside the installed widget or a read-only system folder)
+USER_STATIONS_FILE = os.path.join(CONFIG_DIR, "stations_static.json")
 
 from playback_mpv import MPVPlayer
 from levels import LevelMeter
@@ -177,7 +180,8 @@ def discover_stations():
     stations = {}
     # static first
     try:
-        with open(STATIC_STATIONS_FILE, "r") as f:
+        src = USER_STATIONS_FILE if os.path.exists(USER_STATIONS_FILE) else STATIC_STATIONS_FILE
+        with open(src, "r") as f:
             for s in json.load(f):
                 stations[s["name"]] = s["url"]
     except Exception:

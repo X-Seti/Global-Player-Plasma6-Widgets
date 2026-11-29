@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Player - radio, Deezer, Spotify and your own media for KDE Plasma</title>
+<meta name="description" content="A KDE Plasma 6 panel widget for radio, Deezer, Spotify, local music and video, playlists and cameras - with media keys, notifications and real VU meters.">
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Global Player for KDE Plasma 6">
+<meta property="og:description" content="Radio, Deezer, Spotify and your own media in one Plasma panel widget.">
+<meta property="og:url" content="https://x-seti.github.io/Global-Player-Plasma6-Widgets/">
+<meta property="og:image" content="https://x-seti.github.io/Global-Player-Plasma6-Widgets/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+@font-face {
+  font-family: "Archivo";
+  src: url("assets/archivo.woff2") format("woff2-variations"), url("assets/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+:root {
+  --paper: #eceef6;      /* cool lavender-grey page */
+  --panel: #ffffff;
+  --ink: #1f1c3d;        /* indigo ink */
+  --ink-soft: #545175;
+  --violet: #6b46f2;     /* icon violet */
+  --teal: #12839f;       /* icon teal, darkened for text contrast */
+  --rule: #cfd2e4;
+  --meter-bg: #1d1f2e;   /* the widget's meter well */
+  --font: "Archivo", "Inter", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  font-stretch: 100%;
+}
+a { color: var(--violet); text-underline-offset: 0.18em; }
+a:hover { color: var(--teal); }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-radius: 4px; }
+img { max-width: 100%; height: auto; display: block; }
+
+.wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
+
+/* ---------- header ---------- */
+.top {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding-block: 1.1rem;
+}
+.brand { display: flex; align-items: center; gap: .7rem; text-decoration: none; color: var(--ink); }
+.brand img { width: 40px; height: 40px; }
+.brand span { font-weight: 800; font-stretch: 125%; font-size: 1.15rem; letter-spacing: -0.01em; }
+.top nav { display: flex; gap: 1.4rem; font-size: .98rem; }
+.top nav a { color: var(--ink); text-decoration: none; font-weight: 600; }
+.top nav a:hover { color: var(--violet); text-decoration: underline; }
+
+/* ---------- hero ---------- */
+.hero {
+  display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 3.5rem; align-items: center;
+  padding-block: 2.5rem 1.5rem;
+}
+.hero h1 {
+  margin: 0 0 1.1rem;
+  font-size: clamp(2.3rem, 5.2vw, 4.1rem);
+  line-height: 1.02;
+  font-weight: 850;
+  font-stretch: 122%;
+  letter-spacing: -0.025em;
+  max-width: 16ch;
+}
+.hero .lede { font-size: 1.22rem; color: var(--ink-soft); max-width: 46ch; margin: 0 0 1.8rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .8rem; }
+.btn {
+  display: inline-block; padding: .82rem 1.25rem; border-radius: 10px;
+  font-weight: 700; text-decoration: none; font-size: 1rem; line-height: 1.2;
+  border: 2px solid var(--violet);
+}
+.btn-main { background: var(--violet); color: #fff; }
+.btn-main:hover { background: #5631dc; border-color: #5631dc; color: #fff; }
+.btn-alt { color: var(--violet); background: transparent; }
+.btn-alt:hover { background: #fff; color: var(--violet); }
+.shot {
+  margin: 0;
+  justify-self: end;
+  width: min(100%, 380px);
+  border-radius: 14px;
+  box-shadow: 0 30px 60px -30px rgba(31, 28, 61, .55), 0 0 0 1px rgba(31, 28, 61, .12);
+  overflow: hidden;
+  background: #1b1d27;
+}
+.shot figcaption { color: #b9bcd3; font-size: .82rem; padding: .55rem .9rem .7rem; }
+
+/* ---------- the meter: the one loud thing ---------- */
+.meter {
+  margin-block: 1.5rem 0;
+  background: var(--meter-bg);
+  border-radius: 14px;
+  padding: 1.1rem 1.3rem .9rem;
+  color: #9a9db4;
+}
+.meter canvas { width: 100%; height: 112px; display: block; }
+.meter p { margin: .5rem 0 0; font-size: .86rem; color: #9a9db4; }
+
+/* ---------- sections ---------- */
+section { padding-block: 4rem 0; }
+h2 {
+  margin: 0 0 1.4rem;
+  font-size: clamp(1.7rem, 3vw, 2.35rem);
+  font-weight: 800; font-stretch: 118%; letter-spacing: -0.02em; line-height: 1.1;
+}
+.sources { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink); }
+.sources li {
+  display: grid; grid-template-columns: 14rem 1fr; gap: 1.5rem;
+  padding: 1.15rem 0; border-bottom: 1px solid var(--rule);
+}
+.sources h3 { margin: 0; font-size: 1.25rem; font-weight: 800; font-stretch: 112%; }
+.sources p { margin: 0; max-width: 62ch; }
+
+.desktop { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; }
+.desktop h3 { margin: 0 0 .35rem; font-size: 1.1rem; font-weight: 800; color: var(--teal); }
+.desktop p { margin: 0; color: var(--ink-soft); }
+
+.install { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { counter-increment: step; position: relative; padding: 0 0 1.2rem 3rem; }
+.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: -.1rem;
+  width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--violet); color: #fff; font-weight: 800; font-size: .95rem;
+}
+.steps strong { font-weight: 750; }
+pre {
+  margin: .8rem 0 1rem; padding: 1rem 1.1rem; overflow-x: auto;
+  background: var(--panel); border: 1px solid var(--rule); border-radius: 10px;
+  font: .92rem/1.55 ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; color: var(--ink);
+}
+.note { color: var(--ink-soft); font-size: .96rem; }
+
+.gallery { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+.gallery figure { margin: 0; width: min(100%, 340px); }
+.gallery img { border-radius: 12px; box-shadow: 0 0 0 1px rgba(31, 28, 61, .14); }
+.gallery figcaption { font-size: .9rem; color: var(--ink-soft); margin-top: .45rem; }
+
+/* ---------- footer ---------- */
+footer { margin-top: 5rem; padding-block: 2rem 3rem; border-top: 1px solid var(--rule); color: var(--ink-soft); font-size: .92rem; }
+footer p { margin: .3rem 0; max-width: 80ch; }
+
+/* grid children may shrink below their content (long code lines scroll inside <pre>) */
+.hero > *, .install > *, .desktop > *, .sources li > * { min-width: 0; }
+.install h3 { margin: 0 0 1rem; font-size: 1.2rem; font-weight: 800; font-stretch: 110%; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; gap: 2rem; }
+  .shot { justify-self: start; }
+  .sources li { grid-template-columns: 1fr; gap: .3rem; }
+  .desktop, .install { grid-template-columns: 1fr; gap: 1.6rem; }
+  .top nav { gap: 1rem; }
+}
+@media (max-width: 520px) {
+  .top nav a.hide-small { display: none; }
+  .meter canvas { height: 96px; }
+}
+</style>
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="brand" href="#top" aria-label="Global Player home">
+    <img src="assets/icon.svg" alt="" width="40" height="40">
+    <span>Global Player</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="#install">Install</a>
+    <a class="hide-small" href="#plays">What it plays</a>
+    <a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1>Radio, Deezer, Spotify and your own media in one Plasma widget</h1>
+        <p class="lede">Global Player sits in your KDE Plasma 6 panel. Pick a station, a Deezer playlist,
+          a folder of music or a camera, and control it all from the same place - with your keyboard's
+          media keys, too.</p>
+        <div class="actions">
+          <!-- After publishing, replace this link with the product page, e.g. https://store.kde.org/p/<id> -->
+          <a class="btn btn-main" href="https://store.kde.org/search/projectSearchText/Global%20Player">Get it from the KDE Store</a>
+          <a class="btn btn-alt" href="#install">Install from source</a>
+        </div>
+      </div>
+      <figure class="shot">
+        <img src="screenshots/global-player-3.9.png" width="611" height="827"
+             alt="The Global Player popup in the Plasma panel, playing Capital Dance radio with cover art, transport buttons, volume, the 2-channel VU meter and the recently played list.">
+        <figcaption>Version 3.9 playing Capital Dance</figcaption>
+      </figure>
+    </div>
+
+    <div class="meter" role="img" aria-label="Animated left and right VU meter, like the one in the widget">
+      <canvas id="vu" aria-hidden="true"></canvas>
+      <p>The widget's meters follow what you actually hear - radio, Deezer, Spotify or your own files.</p>
+    </div>
+
+    <section id="plays" aria-labelledby="plays-h">
+      <h2 id="plays-h">What it plays</h2>
+      <ul class="sources">
+        <li>
+          <h3>Radio</h3>
+          <p>Global stations and other UK, European and US radio, with now-playing and cover art.
+            Pick a regional station list when you install, or keep your own.</p>
+        </li>
+        <li>
+          <h3>Deezer</h3>
+          <p>Plays inside Global Player. Sign in once on deezer.com in Global Player's own window -
+            no Deezer app or browser tab - then pick a playlist and press Play. Close the window and
+            the music keeps going.</p>
+        </li>
+        <li>
+          <h3>Spotify</h3>
+          <p>Controls the Spotify app, spotifyd, ncspot or the web player: play, pause, skip, volume and
+            the current track. Sign in with your own Spotify app ID to list your playlists.</p>
+        </li>
+        <li>
+          <h3>Your media</h3>
+          <p>Browse your Music and Videos folders, play MP3, FLAC, MP4, MKV and stream URLs, and save
+            playlists as standard .m3u8 files that VLC, mpv and Elisa can open. Video plays in the popup
+            or in its own window.</p>
+        </li>
+        <li>
+          <h3>Cameras</h3>
+          <p>Watch network and CCTV cameras (RTSP or MJPEG) and the webcams on your computer. Camera
+            passwords are kept in KWallet, never in playlist files.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="desk-h">
+      <h2 id="desk-h">Part of your desktop</h2>
+      <div class="desktop">
+        <div>
+          <h3>Media keys</h3>
+          <p>Play, pause and skip from your keyboard, Plasma's media controls or the lock screen.</p>
+        </div>
+        <div>
+          <h3>Notifications</h3>
+          <p>Optional desktop notification with cover art when the track changes.</p>
+        </div>
+        <div>
+          <h3>Visualisers</h3>
+          <p>Stereo VU, EQ bands, LED, waveform, circular and analog meter styles.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="install-h">
+      <h2 id="install-h">Install</h2>
+      <div class="install">
+        <div>
+          <h3>From the KDE Store</h3>
+          <ol class="steps">
+            <li>Right-click your panel, choose <strong>Add Widgets</strong>, then <strong>Get New Widgets</strong>
+              and <strong>Download New Plasma Widgets</strong>. Search for Global Player and install it.</li>
+            <li>Add Global Player to your panel and open it.</li>
+            <li>Press <strong>Set up service</strong>. If any packages are missing, Global Player shows the
+              install command for your distribution - copy it, run it in a terminal, and press
+              <strong>Set up service</strong> again.</li>
+          </ol>
+        </div>
+        <div>
+          <h3>From source</h3>
+          <pre><code>git clone https://github.com/X-Seti/Global-Player-Plasma6-Widgets.git
+cd Global-Player-Plasma6-Widgets
+./install.sh</code></pre>
+          <p class="note">Later updates: <code>./update.sh</code>. Needs mpv, python-dbus,
+            python-gobject and python-requests; on Arch also <code>qt6-multimedia-ffmpeg</code> for video
+            and <code>python-pyqt6-webengine</code> for Deezer.
+            <a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets#requirements">Full requirements</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="screens" aria-labelledby="screens-h" hidden>
+      <h2 id="screens-h">Screenshots</h2>
+      <div class="gallery" id="gallery"></div>
+    </section>
+  </div>
+</main>
+
+<footer class="wrap">
+  <p><a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets">Source code</a>,
+    <a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets/issues">report a problem</a> and
+    <a href="https://github.com/X-Seti/Global-Player-Plasma6-Widgets/blob/main/support/FIX_SUMMARY.md">change log</a> on GitHub.</p>
+  <p>Global Player by X-Seti (Mooheda), released under the GPL-3.0. Archivo typeface under the
+    <a href="assets/Archivo-OFL.txt">SIL Open Font License</a>.</p>
+  <p>Deezer, Spotify and Global are trademarks of their respective owners. This widget is not affiliated
+    with or endorsed by them.</p>
+</footer>
+
+<script>
+// ---- Screenshots: add files here (in docs/screenshots/) and they appear in the gallery ----
+const SCREENSHOTS = [
+  // ["screenshots/media-stream.png", "Media / Stream: browse, playlist and video"],
+  // ["screenshots/deezer.png", "Deezer playing inside Global Player"],
+];
+(function () {
+  const g = document.getElementById("gallery");
+  SCREENSHOTS.forEach(([src, cap]) => {
+    const f = document.createElement("figure");
+    const img = new Image();
+    img.src = src; img.alt = cap; img.loading = "lazy";
+    img.onload = () => { document.getElementById("screens").hidden = false; };
+    img.onerror = () => f.remove();
+    const c = document.createElement("figcaption"); c.textContent = cap;
+    f.append(img, c); g.append(f);
+  });
+})();
+
+// ---- VU meter, drawn like the widget's 2-channel style ----
+(function () {
+  const cv = document.getElementById("vu");
+  const ctx = cv.getContext("2d");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const FLOOR = -54, TICKS = [-48, -36, -24, -18, -12, -6, -3, 0];
+  let level = [0.62, 0.55], peak = [0.7, 0.62], hold = [0, 0], t = 0, w = 0, h = 0;
+
+  function size() {
+    const dpr = window.devicePixelRatio || 1;
+    w = cv.clientWidth; h = cv.clientHeight;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  // a beat-ish music envelope: kick every ~0.5 s, wobble, slight L/R difference
+  function target(ch) {
+    const beat = Math.pow(Math.max(0, Math.cos((t * 2.05) * Math.PI)), 6);
+    const body = 0.55 + 0.12 * Math.sin(t * 0.7 + ch) + 0.08 * Math.sin(t * 3.1 + ch * 2);
+    return Math.min(1, body + 0.3 * beat + (Math.random() - 0.5) * 0.06);
+  }
+  function draw() {
+    const label = 22, scaleH = 22, gap = 12;
+    const mx = label, mw = w - label;
+    const bh = (h - scaleH - gap) / 2;
+    ctx.clearRect(0, 0, w, h);
+    const grad = ctx.createLinearGradient(mx, 0, mx + mw, 0);
+    grad.addColorStop(0, "#32cd58"); grad.addColorStop(0.70, "#32cd58");
+    grad.addColorStop(0.82, "#f4d03f"); grad.addColorStop(0.92, "#ff9f0a"); grad.addColorStop(1, "#ff453a");
+    ctx.font = "700 13px Archivo, system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    for (let ch = 0; ch < 2; ch++) {
+      const y = ch * (bh + gap / 2);
+      ctx.fillStyle = "#2a2d3f"; ctx.fillRect(mx, y, mw, bh);
+      const filled = mw * level[ch];
+      ctx.fillStyle = grad;
+      for (let x = 0; x < filled; x += 7) ctx.fillRect(mx + x, y, Math.min(6, filled - x), bh);
+      ctx.fillStyle = peak[ch] > 0.9 ? "#ff453a" : "#eef0ff";
+      ctx.fillRect(Math.min(mx + mw - 3, mx + mw * peak[ch]), y, 3, bh);
+      ctx.fillStyle = "#9a9db4"; ctx.textAlign = "left";
+      ctx.fillText(ch ? "R" : "L", 2, y + bh / 2);
+    }
+    const sy = 2 * bh + gap / 2 + 6;
+    ctx.font = "500 11px Archivo, system-ui, sans-serif"; ctx.textBaseline = "top";
+    TICKS.forEach((db, i) => {
+      const x = mx + mw * (db - FLOOR) / -FLOOR;
+      ctx.fillStyle = db >= -6 ? "#e0786a" : "#6f7390";
+      ctx.fillRect(x - 0.5, sy, 1, 4);
+      ctx.textAlign = i === TICKS.length - 1 ? "right" : "center";
+      ctx.fillText(String(db), Math.min(x, mx + mw), sy + 6);
+    });
+  }
+  function frame(ts) {
+    t = ts / 1000;
+    for (let ch = 0; ch < 2; ch++) {
+      const v = target(ch);
+      level[ch] = v > level[ch] ? v : level[ch] * 0.9 + v * 0.1;     // fast attack, slow release
+      if (level[ch] >= peak[ch]) { peak[ch] = level[ch]; hold[ch] = ts; }
+      else if (ts - hold[ch] > 900) peak[ch] = Math.max(level[ch], peak[ch] - 0.006);
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+  size(); draw();
+  window.addEventListener("resize", () => { size(); draw(); });
+  if (!still) requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

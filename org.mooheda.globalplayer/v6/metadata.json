@@ -7,13 +7,14 @@
             }
         ],
         "Category": "Multimedia",
-        "Description": "Listen to Global Player stations (dynamic + static list)",
+        "Description": "Radio (Global and other UK/EU/US stations), Deezer, Spotify, local music/video, playlists and cameras, with media keys and VU meters. Press 'Set up service' in the widget once after installing.",
         "Icon": "org.mooheda.globalplayer",
         "Id": "org.mooheda.globalplayer",
         "Name": "Global Player",
-        "Version": "3.3.0",
-        "Website": "https://github.com/X-Seti/Global-Player-Plasma6-Widgets/upload/main/org.mooheda.globalplayer",
-        "BugReportUrl": ""
+        "Version": "3.9.0",
+        "Website": "https://github.com/X-Seti/Global-Player-Plasma6-Widgets",
+        "BugReportUrl": "https://github.com/X-Seti/Global-Player-Plasma6-Widgets/issues",
+        "License": "GPL-3.0"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "KPackageStructure": "Plasma/Applet"

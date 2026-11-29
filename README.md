@@ -10,7 +10,9 @@ A KDE Plasma 6 panel widget and background daemon for:
 
 Media keys, Plasma's media controls, track notifications and real VU meters work across them.
 
-![Global Player](support/Global%20Player%203.6.0.png)
+**Web page:** https://x-seti.github.io/Global-Player-Plasma6-Widgets/
+
+![Global Player 3.9](docs/screenshots/global-player-3.9.png)
 
 ---
 
@@ -29,6 +31,18 @@ Full details: [support/FIX_SUMMARY.md](support/FIX_SUMMARY.md)
 ---
 
 ## Install
+
+### From the KDE Store (Get New Widgets)
+
+Right-click the panel > **Add Widgets** > **Get New Widgets** > **Download New Plasma Widgets**,
+search **Global Player** and install. Add it to the panel, open it and press **Set up service**
+(once). If packages are missing it lists them with the install command for your distribution (with a
+**Copy** button); install them and press **Set up service** again. After a widget update from the
+Store, press **Set up service** again to restart the updated service.
+
+To remove the service later: `bash ~/.local/share/plasma/plasmoids/org.mooheda.globalplayer/contents/code/setup-daemon.sh --remove`
+
+### From source
 
 ```bash
 git clone https://github.com/X-Seti/Global-Player-Plasma6-Widgets.git
@@ -254,6 +268,10 @@ globalplayer-daemon/
   icons/                    Global Player icon
 Global-Player-presets/      Regional station packages
 org.mooheda.globalplayer/   Plasma metadata
+docs/                       Project web page (GitHub Pages): index.html, screenshots/, social-preview.png
+packaging/
+  build-plasmoid.sh         Builds the KDE Store package (dist/*.plasmoid)
+  setup-daemon.sh           "Set up service" script bundled in the package
 support/
   FIX_SUMMARY.md            Change log
   PLASMA_6.4.md             D-Bus interface and testing notes
@@ -312,6 +330,25 @@ Full diagnostics: `./support/diagnose.sh`
 - Installer: auto-detect should offer the current build (`plasma6_main_qml`) for Plasma 6.4+
 - A webcam in a playlist that isn't plugged in stops playback there instead of skipping
 - `plasma5_main_qml` notifications still use the `audio-headphones` icon
+
+---
+
+## Releasing
+
+1. Set the version everywhere: `support/set_version.sh 3.9.1`
+2. Build the KDE Store package: `packaging/build-plasmoid.sh` -> `dist/org.mooheda.globalplayer-<version>.plasmoid`
+3. Test it: `kpackagetool6 -t Plasma/Applet -u dist/org.mooheda.globalplayer-*.plasmoid` (`-i` for a first install),
+   restart plasmashell, press **Set up service**
+4. Tag the release: `git tag v3.9.1 && git push origin v3.9.1`
+5. Web page: the site in `docs/` is served by GitHub Pages (Settings > Pages > Deploy from a branch >
+   `main` / `/docs`). Add screenshots to `docs/screenshots/` and list them in the `SCREENSHOTS` array at
+   the bottom of `docs/index.html`.
+6. Upload the `.plasmoid` at https://store.kde.org (Add product > Plasma 6 Widgets; for updates, add a
+   new file to the existing product)
+
+The package contains the widget, the daemon (`contents/code/daemon/`) and `setup-daemon.sh`, which
+registers `~/.config/systemd/user/gpd.service` pointing at that bundled daemon. A station list of your
+own goes in `~/.config/globalplayer/stations_static.json` (it overrides the bundled UK list).
 
 ---
 

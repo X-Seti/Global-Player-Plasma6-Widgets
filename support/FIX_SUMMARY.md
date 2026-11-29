@@ -50,6 +50,13 @@ GetState "notifications" reported the radio sign-in cookie; now the notification
 Daemon could hang 25 s answering GetServices (it queried its own MPRIS player); fixed.
 New Global Player icon for the widget, panel, Deezer window, notifications (installed to ~/.local/share/icons by install.sh / update.sh / the daemon, plus a hidden .desktop entry so KWin on Wayland shows it).
 
+### KDE Store package
+packaging/build-plasmoid.sh builds dist/org.mooheda.globalplayer-<version>.plasmoid: widget, bundled daemon (contents/code/daemon) and packaging/setup-daemon.sh.
+New "Set up service" button in the widget's not-connected banner runs setup-daemon.sh: checks required/optional packages, shows the install command for pacman/apt/dnf/zypper with a Copy button, writes ~/.config/systemd/user/gpd.service pointing at the bundled daemon, enables and starts it, installs the icon. --check and --remove options.
+Daemon reads ~/.config/globalplayer/stations_static.json first (overrides the bundled list).
+metadata.json: description, Website and BugReportUrl fixed (Website pointed at a broken URL), License GPL-3.0.
+Version set to 3.9.0 everywhere (was 3.3.0 in metadata/installer, 3.6 in the widget's start-up log).
+
 ### Repository tidy
 Widget QML files moved to plasma_versions/ (installed ones) and plasma_versions/old/ (earlier experiments, not installed); install.sh and update.sh updated.
 Dev tools and extra docs moved to support/: reload.sh, set_version.sh (both updated for the new paths), plasma_reset.sh, patchfile.py, hotkey_daemon.py, qdbus-wrapper.sh, Orange_PI_Install.md (was "Orange PI Install.md"), screenshot.

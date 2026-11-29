@@ -59,6 +59,48 @@ PlasmoidItem {
         ? (mediaPlayer.playbackState === MediaPlayer.PlayingState || cameraActive)
         : (playState === "Playing")
 
+    // ---- One-time service setup (KDE Store install: daemon bundled in contents/code) ----
+    property bool setupRunning: false
+    property string setupStatus: ""       // message shown under the banner
+    property string setupInstallCmd: ""   // e.g. "sudo pacman -S --needed mpv ..."
+    property bool setupOk: false
+    readonly property string setupScript:
+        decodeURIComponent(Qt.resolvedUrl("../code/setup-daemon.sh").toString().replace(/^file:\/\//, ""))
+
+    function runDaemonSetup() {
+        setupRunning = true
+        setupOk = false
+        setupStatus = "Setting up the Global Player service…"
+        setupInstallCmd = ""
+        execDS.connectSource('S="' + setupScript + '"; if [ -f "$S" ]; then bash "$S" 2>&1; '
+                             + 'else echo "GP-SETUP-NOSCRIPT"; fi # gp-setup')
+    }
+    function handleSetupOutput(out) {
+        setupRunning = false
+        var lines = out.split("\n"), missingReq = "", missingOpt = "", ok = false
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i]
+            if (ln.indexOf("GP-MISSING-REQUIRED:") === 0) missingReq = ln.substring(20).trim()
+            else if (ln.indexOf("GP-MISSING-OPTIONAL:") === 0) missingOpt = ln.substring(20).trim()
+            else if (ln.indexOf("GP-INSTALL-CMD:") === 0) setupInstallCmd = ln.substring(15).trim()
+            else if (ln.indexOf("GP-SETUP-OK") === 0) ok = true
+            else if (ln.indexOf("GP-SETUP-FAILED:") === 0) setupStatus = "Setup failed: " + ln.substring(16).trim()
+            else if (ln.indexOf("GP-SETUP-NOSCRIPT") === 0)
+                setupStatus = "This copy of the widget has no bundled service. Run ./install.sh from the "
+                              + "Global Player source folder, or install the widget from the KDE Store."
+        }
+        setupOk = ok
+        if (ok) {
+            setupStatus = "Service started." + (missingOpt ? " Optional extras not installed: " + missingOpt : "")
+            errorMessage = ""
+            startupTimer.attempts = 0
+            startupTimer.restart()
+        } else if (missingReq) {
+            setupStatus = "Install these packages first, then press Set up again: " + missingReq
+        }
+        if (setupOk && !missingOpt) setupInstallCmd = ""
+    }
+
     // ---- Media / Stream mode: queue + playlists + cameras (daemon media.py) ----
     property var mediaQueue: ({ "name": "", "path": "", "items": [], "dirty": false })
     property int mediaIndex: -1
@@ -381,6 +423,12 @@ PlasmoidItem {
                             hasDaemonLevels = false
                     }
                 } catch (eLv) {}
+                disconnectSource(sourceName)
+                return
+            }
+
+            if (sourceName.indexOf("# gp-setup") !== -1) {
+                handleSetupOutput(out)
                 disconnectSource(sourceName)
                 return
             }
@@ -950,7 +998,7 @@ PlasmoidItem {
     }
 
     Component.onCompleted: {
-        console.log("Global Player v3.6 initializing...")
+        console.log("Global Player v3.9 initializing...")
         addToHistory("Starting Global Player", "System")
         mediaAudio.volume = volumeValue / 100.0
     }
@@ -1068,7 +1116,7 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     text: errorMessage !== ""
                         ? errorMessage
-                        : "Daemon not connected - use Media mode or start gpd.service"
+                        : "Global Player's service isn't running - press Set up service (first time) or Retry"
                     color: Kirigami.Theme.negativeTextColor
                     wrapMode: Text.WordWrap
                 }
@@ -1078,6 +1126,62 @@ PlasmoidItem {
                     onClicked: {
                         testDaemonConnection()
                         refreshStations()
+                    }
+                }
+                PC3.Button {
+                    text: root.setupRunning ? "Setting up…" : "Set up service"
+                    icon.name: "run-build-install"
+                    visible: !daemonConnected
+                    enabled: !root.setupRunning
+                    onClicked: root.runDaemonSetup()
+                    PC3.ToolTip.text: "Install and start Global Player's background service (one time). "
+                                      + "Lists any packages you still need."
+                    PC3.ToolTip.visible: hovered
+                    PC3.ToolTip.delay: 600
+                }
+            }
+        }
+
+        // Result of "Set up service"
+        Rectangle {
+            visible: root.setupStatus !== "" && !(root.daemonConnected && root.setupOk && root.setupInstallCmd === "")
+            Layout.fillWidth: true
+            implicitHeight: setupCol.implicitHeight + PlasmaCore.Units.smallSpacing * 2
+            radius: PlasmaCore.Units.smallSpacing
+            color: root.setupOk ? Kirigami.Theme.positiveBackgroundColor : Kirigami.Theme.neutralBackgroundColor
+            ColumnLayout {
+                id: setupCol
+                anchors.centerIn: parent
+                width: parent.width - PlasmaCore.Units.smallSpacing * 2
+                spacing: PlasmaCore.Units.smallSpacing
+                RowLayout {
+                    Layout.fillWidth: true
+                    PC3.Label {
+                        Layout.fillWidth: true
+                        text: root.setupStatus
+                        wrapMode: Text.WordWrap
+                    }
+                    PC3.ToolButton {
+                        icon.name: "window-close"
+                        onClicked: { root.setupStatus = ""; root.setupInstallCmd = "" }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: root.setupInstallCmd !== ""
+                    PC3.TextField {
+                        id: installCmdField
+                        Layout.fillWidth: true
+                        readOnly: true
+                        text: root.setupInstallCmd
+                        font.family: "monospace"
+                    }
+                    PC3.Button {
+                        text: "Copy"
+                        icon.name: "edit-copy"
+                        onClicked: { installCmdField.selectAll(); installCmdField.copy(); installCmdField.deselect() }
+                        PC3.ToolTip.text: "Copy the install command, then paste it in a terminal"
+                        PC3.ToolTip.visible: hovered
                     }
                 }
             }
