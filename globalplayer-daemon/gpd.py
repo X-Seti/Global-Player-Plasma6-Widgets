@@ -6,6 +6,10 @@ import dbus.service
 import dbus.mainloop.glib
 from gi.repository import GLib
 
+# Reported to the widget in GetState, so it can tell when it was updated but the
+# running daemon is still the old one (support/set_version.sh keeps this in step)
+VERSION = "3.9.1"
+
 CONFIG_DIR = os.path.expanduser("~/.config/globalplayer")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 CACHE_DIR = os.path.expanduser("~/.cache/globalplayer")
@@ -440,7 +444,8 @@ class GlobalPlayerDaemon(dbus.service.Object):
             "logging": self.logging,
             "volume": self.volume,
             "notifications": self.track_notifications,
-            "service": self.active_service
+            "service": self.active_service,
+            "version": VERSION
         }
         return json.dumps(payload)
 

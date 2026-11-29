@@ -1,0 +1,35 @@
+# Maintainer: X-Seti (Mooheda) <https://github.com/X-Seti>
+pkgname=plasma6-applets-global-player
+_id=org.mooheda.globalplayer
+pkgver=3.9.1
+pkgrel=1
+pkgdesc="Plasma 6 panel widget for radio, Deezer, Spotify and your own media, with VU meters and media keys"
+arch=('any')
+url="https://x-seti.github.io/Global-Player-Plasma6-Widgets/"
+license=('GPL-3.0-only')
+depends=(
+  'plasma-workspace'
+  'qt6-declarative'
+  'qt6-multimedia'
+  'mpv'
+  'python'
+  'python-dbus'
+  'python-gobject'
+  'python-requests'
+)
+optdepends=(
+  'python-numpy: spectrum and EQ visualisers'
+  'libpulse: VU meters on PulseAudio (parec)'
+  'pipewire: VU meters on PipeWire (pw-record)'
+  'python-pyqt6-webengine: Deezer playback inside Global Player'
+  'qt6-multimedia-ffmpeg: video files and network cameras'
+)
+install=global-player.install
+source=("$pkgname-$pkgver.tar.gz::https://github.com/X-Seti/Global-Player-Plasma6-Widgets/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "Global-Player-Plasma6-Widgets-$pkgver"
+  bash packaging/install-system.sh "$pkgdir" /usr
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

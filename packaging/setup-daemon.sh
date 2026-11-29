@@ -22,6 +22,16 @@ UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT="$UNIT_DIR/gpd.service"
 MODE="${1:-setup}"
 
+# Installed from a distro package (AUR, .deb, .rpm)? Then the package already ships
+# /usr/lib/systemd/user/gpd.service pointing at this daemon - enable that one instead of
+# writing a copy into ~/.config.
+SYSTEM_UNIT=""
+for d in /usr/lib/systemd/user /lib/systemd/user; do
+    if [ -f "$d/gpd.service" ] && grep -qF "$DAEMON" "$d/gpd.service"; then
+        SYSTEM_UNIT="$d/gpd.service"; break
+    fi
+done
+
 # ---------------------------------------------------------------- package names per distro
 if command -v pacman >/dev/null 2>&1; then
     PM="pacman"; INSTALL="sudo pacman -S --needed"
@@ -92,6 +102,13 @@ if [ ${#REQUIRED[@]} -gt 0 ]; then
 fi
 command -v systemctl >/dev/null 2>&1 || { echo "GP-SETUP-FAILED: systemctl not found"; exit 1; }
 
+if [ -n "$SYSTEM_UNIT" ]; then
+    # a unit in ~/.config overrides the packaged one - move an old one out of the way
+    if [ -f "$UNIT" ]; then
+        mv -f "$UNIT" "$UNIT.before-package"
+        systemctl --user disable gpd.service >/dev/null 2>&1
+    fi
+else
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT.tmp" <<EOF
 [Unit]
@@ -115,6 +132,7 @@ if [ -f "$ICON_SRC" ]; then
     mkdir -p "$HOME/.local/share/icons/hicolor/scalable/apps"
     cp -f "$ICON_SRC" "$HOME/.local/share/icons/hicolor/scalable/apps/org.mooheda.globalplayer.svg"
 fi
+fi   # end: no packaged unit
 
 systemctl --user daemon-reload
 systemctl --user enable gpd.service >/dev/null 2>&1

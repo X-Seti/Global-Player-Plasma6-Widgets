@@ -1,0 +1,8 @@
+plasma6-applets-global-player (3.9.1) unstable; urgency=medium
+
+  * First Debian/Ubuntu package: radio, Deezer, Spotify, media and cameras
+    in one Plasma 6 widget.
+  * The widget offers "Restart service" when it was updated but the old
+    service is still running.
+
+ -- X-Seti (Mooheda) <x-seti@users.noreply.github.com>  Sun, 29 Nov 2026 17:00:00 +0000

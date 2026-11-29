@@ -1,0 +1,13 @@
+post_install() {
+  echo ":: Global Player: add the widget to your panel, then press \"Set up service\" in it"
+  echo "   (or run:  systemctl --user enable --now gpd.service)"
+}
+
+post_upgrade() {
+  echo ":: Global Player: restart the service to use the new daemon:"
+  echo "   systemctl --user restart gpd.service"
+}
+
+pre_remove() {
+  echo ":: Global Player: stop the running service with:  systemctl --user disable --now gpd.service"
+}

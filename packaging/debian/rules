@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# Global Player - Debian/Ubuntu package. The source tree is the repo root; the build
+# script (packaging/build-deb.sh) copies this folder to ./debian first.
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	# nothing to build
+
+override_dh_auto_install:
+	bash packaging/install-system.sh $(CURDIR)/debian/plasma6-applets-global-player /usr
+
+override_dh_auto_test:
+	# no test suite

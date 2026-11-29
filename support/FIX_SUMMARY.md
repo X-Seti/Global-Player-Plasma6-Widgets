@@ -2,6 +2,30 @@
 
 ---
 
+## Nov 29 2026 - v3.9.1 - Restart after updates, distro packages
+
+### Fixed
+- After updating the widget from the KDE Store (or Discover), the old service kept running and
+  there was no button to restart it - "Set up service" only showed while the service was down.
+  The daemon now reports its version in GetState; when it differs from the widget's version the
+  widget shows "Global Player was updated - Restart service". The widget's right-click menu also
+  has "Set up / restart service" at all times.
+
+### Files changed
+- plasma6_main_qml - version check banner, right-click action, footer shows the real version
+- globalplayer-daemon/gpd.py - VERSION, reported in GetState
+- packaging/setup-daemon.sh - when installed from a distro package, enables the packaged
+  /usr/lib/systemd/user/gpd.service (an old unit in ~/.config is kept as gpd.service.before-package)
+- support/set_version.sh - also updates the daemon VERSION and the distro package versions
+
+### Files added
+- packaging/install-system.sh - one system-wide install layout shared by all distro packages
+- packaging/arch/PKGBUILD, global-player.install - AUR package plasma6-applets-global-player
+- packaging/rpm/plasma6-applets-global-player.spec, packaging/build-rpm.sh - Fedora/openSUSE
+- packaging/debian/, packaging/build-deb.sh - Debian 13+/Ubuntu with Plasma 6
+
+---
+
 ## Nov 29 2026 - v3.9 - Services, Media / Stream, media keys
 
 ### Files changed

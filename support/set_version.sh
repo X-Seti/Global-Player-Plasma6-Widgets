@@ -33,6 +33,22 @@ sed -i "s/\"Version\": \"[0-9.]*\"/\"Version\": \"${NEW_VER}\"/" "$SCRIPT_DIR/or
 # QML - appVers property
 sed -i "s/readonly property string appVers: \"[0-9.]*\"/readonly property string appVers: \"${NEW_VER}\"/" "$SCRIPT_DIR/plasma_versions/plasma6_4_main.qml"
 
+# daemon (reported to the widget, which offers "Restart service" when they differ)
+sed -i "s/^VERSION = \"[0-9.]*\"/VERSION = \"${NEW_VER}\"/" "$SCRIPT_DIR/globalplayer-daemon/gpd.py"
+
+# distro packages (AUR, RPM, Debian/Ubuntu)
+sed -i "s/^pkgver=.*/pkgver=${NEW_VER}/; s/^pkgrel=.*/pkgrel=1/" "$SCRIPT_DIR/packaging/arch/PKGBUILD"
+sed -i "s/^Version: .*/Version:        ${NEW_VER}/; s/^Release: .*/Release:        1%{?dist}/" \
+    "$SCRIPT_DIR/packaging/rpm/plasma6-applets-global-player.spec"
+CL="$SCRIPT_DIR/packaging/debian/changelog"
+if ! head -1 "$CL" | grep -q "(${NEW_VER})"; then
+    { echo "plasma6-applets-global-player (${NEW_VER}) unstable; urgency=medium"; echo
+      echo "  * New upstream version ${NEW_VER}."; echo
+      echo " -- $(sed -n 's/^ -- \(.*>\).*/\1/p' "$CL" | head -1)  $(date -R)"; echo
+      cat "$CL"; } > "$CL.new" && mv "$CL.new" "$CL"
+    echo "   (add the RPM %changelog entry for ${NEW_VER} by hand)"
+fi
+
 echo "Done. Files updated:"
 grep -rn "3\.\|APP_VER\|appVers\|PluginInfo-Version" "$SCRIPT_DIR" \
     --include="*.sh" --include="*.qml" --include="*.json" --include="*.desktop" \

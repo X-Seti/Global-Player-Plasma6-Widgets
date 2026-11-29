@@ -1,0 +1,21 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Global Player
+Upstream-Contact: X-Seti (Mooheda) <https://github.com/X-Seti>
+Source: https://github.com/X-Seti/Global-Player-Plasma6-Widgets
+
+Files: *
+Copyright: 2024-2026 X-Seti (Mooheda)
+License: GPL-3.0-only
+
+Files: docs/assets/archivo.woff2
+Copyright: 2020 The Archivo Project Authors
+License: OFL-1.1
+ See docs/assets/Archivo-OFL.txt
+
+License: GPL-3.0-only
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 3.
+ .
+ On Debian systems, the full text of the GNU General Public License
+ version 3 can be found in /usr/share/common-licenses/GPL-3.

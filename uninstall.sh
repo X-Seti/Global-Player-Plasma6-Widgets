@@ -32,4 +32,4 @@ else
   nohup plasmashell > /dev/null 2>&1 &
 fi
 
-echo "[✓] Global Player v3.9.0 fully removed."
+echo "[✓] Global Player v3.9.1 fully removed."

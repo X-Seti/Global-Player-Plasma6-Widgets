@@ -17,6 +17,17 @@ import org.kde.kirigami 2.20 as Kirigami
 PlasmoidItem {
     id: root
 
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: "Set up / restart service"
+            icon.name: "view-refresh"
+            onTriggered: {
+                root.expanded = true
+                root.runDaemonSetup()
+            }
+        }
+    ]
+
     property var stationsModel: []
     property int stationIndex: 0
     property string selectedStation: {
@@ -32,6 +43,14 @@ PlasmoidItem {
     property bool pushNotifications: false
     property url artworkUrl: ""
     property bool daemonConnected: false
+    // Version check: after a widget update (KDE Store / Discover) the old daemon keeps
+    // running until it is restarted. GetState reports the daemon version; older daemons
+    // send none, which counts as "old".
+    readonly property string widgetVersion: (Plasmoid.metaData && Plasmoid.metaData.version)
+                                            ? Plasmoid.metaData.version : ""
+    property string daemonVersion: ""
+    readonly property bool daemonOutdated: daemonConnected && widgetVersion !== ""
+                                           && daemonVersion !== "" && daemonVersion !== widgetVersion
     property string errorMessage: ""
 
     property bool mediaMode: false
@@ -86,8 +105,8 @@ PlasmoidItem {
             else if (ln.indexOf("GP-SETUP-OK") === 0) ok = true
             else if (ln.indexOf("GP-SETUP-FAILED:") === 0) setupStatus = "Setup failed: " + ln.substring(16).trim()
             else if (ln.indexOf("GP-SETUP-NOSCRIPT") === 0)
-                setupStatus = "This copy of the widget has no bundled service. Run ./install.sh from the "
-                              + "Global Player source folder, or install the widget from the KDE Store."
+                setupStatus = "This copy of the widget has no bundled service. Run ./update.sh (or ./install.sh) "
+                              + "in the Global Player source folder, or install the widget from the KDE Store."
         }
         setupOk = ok
         if (ok) {
@@ -494,6 +513,7 @@ PlasmoidItem {
                     if (!daemonConnected || servicesModel.length === 0)
                         Qt.callLater(refreshServices)
                     daemonConnected = true
+                    daemonVersion = s.version || "older"
                     if (s.volume !== undefined)
                         volumeValue = s.volume
                     if (s.playDelay !== undefined)
@@ -998,7 +1018,7 @@ PlasmoidItem {
     }
 
     Component.onCompleted: {
-        console.log("Global Player v3.9 initializing...")
+        console.log("Global Player v" + widgetVersion + " initializing...")
         addToHistory("Starting Global Player", "System")
         mediaAudio.volume = volumeValue / 100.0
     }
@@ -1094,6 +1114,38 @@ PlasmoidItem {
         Layout.preferredWidth: PlasmaCore.Units.gridUnit * 38
         Layout.preferredHeight: PlasmaCore.Units.gridUnit * (root.mediaMode ? 46 : 34)
         spacing: PlasmaCore.Units.smallSpacing
+
+        // Updated banner: widget is newer (or older) than the running daemon
+        Rectangle {
+            visible: root.daemonOutdated && !root.setupRunning
+            Layout.fillWidth: true
+            implicitHeight: updRow.implicitHeight + PlasmaCore.Units.smallSpacing * 2
+            color: Kirigami.Theme.neutralBackgroundColor
+            radius: PlasmaCore.Units.smallSpacing
+            RowLayout {
+                id: updRow
+                anchors.centerIn: parent
+                width: parent.width - PlasmaCore.Units.smallSpacing * 2
+                spacing: PlasmaCore.Units.smallSpacing
+                Kirigami.Icon {
+                    source: "update-none"
+                    width: PlasmaCore.Units.iconSizes.small
+                    height: PlasmaCore.Units.iconSizes.small
+                }
+                PC3.Label {
+                    Layout.fillWidth: true
+                    text: "Global Player was updated to v" + root.widgetVersion
+                          + " - restart the service to finish"
+                          + (root.daemonVersion !== "older" ? " (running v" + root.daemonVersion + ")" : "")
+                    wrapMode: Text.WordWrap
+                }
+                PC3.Button {
+                    text: "Restart service"
+                    icon.name: "view-refresh"
+                    onClicked: root.runDaemonSetup()
+                }
+            }
+        }
 
         // Error banner
         Rectangle {
@@ -2685,7 +2737,7 @@ PlasmoidItem {
                 Layout.fillWidth: true
             }
             PC3.Label {
-                text: "Global Player v3.9"
+                text: "Global Player v" + (root.widgetVersion || "3.9")
                 font.pointSize: Kirigami.Theme.smallestFont.pointSize
                 opacity: 0.6
             }
