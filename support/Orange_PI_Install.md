@@ -1,5 +1,11 @@
 # Orange Pi / ARM Systems Without qdbus - Installation Guide
 
+> **Nov 2026 (v3.9):** the current widget (`plasma6_main_qml`) talks to the daemon through
+> `python3-dbus` directly, so it does **not** need `qdbus` or this wrapper. The wrapper is still useful
+> for the older widget files and for testing the daemon by hand (the commands below).
+> On ARM, the Deezer window needs `python-pyqt6-webengine` (Qt WebEngine), which may not be packaged
+> for every ARM distribution; radio, Spotify and Media / Stream work without it.
+
 ## Problem
 
 On some ARM systems like Orange Pi, the `qdbus` command is not available or doesn't work properly. The Global Player widget uses `qdbus` to communicate with the daemon via D-Bus.
@@ -13,8 +19,8 @@ Install the `qdbus-wrapper.sh` helper script that uses Python D-Bus as a fallbac
 ### 1. Install the wrapper script
 
 ```bash
-# Copy the wrapper to your home directory
-cp qdbus-wrapper.sh ~/qdbus-wrapper.sh
+# Copy the wrapper to your home directory (from the repo folder)
+cp support/qdbus-wrapper.sh ~/qdbus-wrapper.sh
 chmod +x ~/qdbus-wrapper.sh
 ```
 

@@ -43,10 +43,10 @@ for arg in "$@"; do
 done
 
 case "$QML_VER" in
-    60) QML_SRC="${SRC_DIR}/plasma6_main_qml";   META_DIR="${SRC_DIR}/${PLASMOID_ID}/v6" ;;
-    64) QML_SRC="${SRC_DIR}/plasma6_4_main.qml"; META_DIR="${SRC_DIR}/${PLASMOID_ID}/v6" ;;
-    66) QML_SRC="${SRC_DIR}/plasma6_6_main.qml"; META_DIR="${SRC_DIR}/${PLASMOID_ID}/v6" ;;
-    5)  QML_SRC="${SRC_DIR}/plasma5_main_qml";   META_DIR="${SRC_DIR}/${PLASMOID_ID}/v5" ;;
+    60) QML_SRC="${SRC_DIR}/plasma_versions/plasma6_main_qml";   META_DIR="${SRC_DIR}/${PLASMOID_ID}/v6" ;;
+    64) QML_SRC="${SRC_DIR}/plasma_versions/plasma6_4_main.qml"; META_DIR="${SRC_DIR}/${PLASMOID_ID}/v6" ;;
+    66) QML_SRC="${SRC_DIR}/plasma_versions/plasma6_6_main.qml"; META_DIR="${SRC_DIR}/${PLASMOID_ID}/v6" ;;
+    5)  QML_SRC="${SRC_DIR}/plasma_versions/plasma5_main_qml";   META_DIR="${SRC_DIR}/${PLASMOID_ID}/v5" ;;
 esac
 
 say()  { echo "[+] $*"; }

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # X-Seti - Jun 2026 - Global Player - Dev reload script
-# Usage: ./reload.sh 64|66
+# Usage: support/reload.sh 64|66  (deploys plasma_versions/plasma6_4_main.qml or plasma6_6_main.qml)
 
 PLASMOID_DST="${HOME}/.local/share/plasma/plasmoids/org.mooheda.globalplayer/contents/ui/main.qml"
-DIR="$(dirname "$0")"
+DIR="$(dirname "$0")/../plasma_versions"
 VER="${1:-}"
 
 if [ -z "$VER" ]; then
-    echo "Usage: ./reload.sh 64|66"
+    echo "Usage: support/reload.sh 64|66"
     echo "  64 = plasma6_4_main.qml (stable)"
     echo "  66 = plasma6_6_main.qml (development)"
     exit 1

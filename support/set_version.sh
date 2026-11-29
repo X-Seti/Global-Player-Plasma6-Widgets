@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # X-Seti - Jun 2026 - Global Player - Version updater
-# Usage: ./set_version.sh 3.3.1
+# Usage: support/set_version.sh 3.3.1
 
 set -euo pipefail
 
@@ -10,7 +10,7 @@ if [ -z "$NEW_VER" ]; then
     exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # repo root
 
 echo "Setting Global Player version to $NEW_VER ..."
 
@@ -31,7 +31,7 @@ sed -i "s/X-KDE-PluginInfo-Version=.*/X-KDE-PluginInfo-Version=${NEW_VER}/" "$SC
 sed -i "s/\"Version\": \"[0-9.]*\"/\"Version\": \"${NEW_VER}\"/" "$SCRIPT_DIR/org.mooheda.globalplayer/v6/metadata.json"
 
 # QML - appVers property
-sed -i "s/readonly property string appVers: \"[0-9.]*\"/readonly property string appVers: \"${NEW_VER}\"/" "$SCRIPT_DIR/plasma6_4_main.qml"
+sed -i "s/readonly property string appVers: \"[0-9.]*\"/readonly property string appVers: \"${NEW_VER}\"/" "$SCRIPT_DIR/plasma_versions/plasma6_4_main.qml"
 
 echo "Done. Files updated:"
 grep -rn "3\.\|APP_VER\|appVers\|PluginInfo-Version" "$SCRIPT_DIR" \

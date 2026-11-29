@@ -2,6 +2,69 @@
 
 ---
 
+## Nov 29 2026 - v3.9 - Services, Media / Stream, media keys
+
+### Files changed
+- plasma6_main_qml (current build)
+- globalplayer-daemon/gpd.py
+- install.sh, README.md, support/FIX_SUMMARY.md, support/PLASMA_6.4.md, support/Orange_PI_Install.md
+- org.mooheda.globalplayer/v5/metadata.desktop, v6/metadata.desktop, v6/metadata.json (new icon)
+
+### Files added
+- update.sh - non-interactive update from the repo; restarts only what changed; keeps your station list
+- globalplayer-daemon/levels.py - real VU levels from the default output's monitor
+- globalplayer-daemon/services/ - service plugin system: base.py, mpris.py, spotify.py, deezer.py, webclient.py
+- globalplayer-daemon/webplayer.py - Deezer window (Qt WebEngine) with its own title bar
+- globalplayer-daemon/mpris_server.py - media keys / Plasma media controls / track notifications
+- globalplayer-daemon/media.py - Media / Stream queue, .m3u8 playlists, cameras
+- globalplayer-daemon/icons/org.mooheda.globalplayer.svg - Global Player icon
+
+### VU meters
+VU meters didn't follow the sound: the widget polled a GetLevels D-Bus method the daemon never had. The daemon now captures the default output's monitor (parec / pw-record) while the popup is open and something plays, and writes levels to $XDG_RUNTIME_DIR/gpd-levels.json; the widget reads that file instead of spawning a D-Bus call 20 times a second. Works for radio, local media, Spotify and Deezer. Real FFT bands with numpy.
+2-channel meter is now horizontal L/R bars with dB scale and peak-hold (other styles unchanged).
+
+### Services
+Service plugin system: built-in Spotify and Deezer, user plugins from ~/.config/globalplayer/services/. One mode button per service.
+Spotify: control over MPRIS (official client, spotifyd, ncspot, spotify-player, psst, web player); playlists via Web API with your own Client ID (PKCE sign-in).
+Deezer plays inside Global Player: Sign In opens Global Player's Deezer window straight on deezer.com's login (no Deezer app or external browser); login remembered; close hides it and keeps playing. Controls, now-playing, cover art and volume through deezer.com's player object (dzPlayer). Picking a playlist starts it; Play with nothing queued starts the last playlist.
+Deezer window options: theme sync with Plasma, custom CSS (live reload), disable animations, disable hardware acceleration, developer tools; Global Player title bar (Back, Home, Reload, Quit, minimise/maximise/close) replaces the toolbar.
+
+### Media keys, notifications
+Daemon publishes org.mpris.MediaPlayer2.globalplayer for radio and Deezer: keyboard media keys, Plasma Media Player widget, lock screen, Raise for the Deezer window. Steps aside while Spotify is active.
+Notifications tick-box (was a placeholder) now gives a desktop notification on track change.
+
+### Media / Stream
+Was audio-only with a single path box. Now Video / Browse / Playlist / Capture tabs; popup grows in this mode.
+Video in the popup plus a pop-out window (fullscreen, Space, Esc).
+Folder browser (Home / Music / Videos), add files or whole folders.
+Playlists saved as standard .m3u8 in ~/Music/Playlists (open in VLC, mpv, Elisa); delete moves to the Trash. One Save button (asks for a name the first time); Save as only once the playlist has a file.
+Network cameras (rtsp / http MJPEG) with user/password kept in KWallet, never in playlist files; local webcams detected automatically.
+Requests to the daemon are base64 encoded so file names with quotes, $ or non-ASCII never break the command line.
+
+### Fixes
+Panel hover showed two tooltips; the small one covered the icon and said "Mode: Radio" on any source. Removed; Plasma's tooltip now shows track, album/show, source and status.
+Media title showed URL codes (5%20Star%20-...) and ran off the popup; names decoded, long names wrap.
+Recently Played time showed "14:02:51 Greenwich Mean Time"; now 14:02.
+Service buttons were blank when the icon theme lacked the service icon; falls back to a music icon.
+GetState "notifications" reported the radio sign-in cookie; now the notification setting.
+Daemon could hang 25 s answering GetServices (it queried its own MPRIS player); fixed.
+New Global Player icon for the widget, panel, Deezer window, notifications (installed to ~/.local/share/icons by install.sh / update.sh / the daemon, plus a hidden .desktop entry so KWin on Wayland shows it).
+
+### Repository tidy
+Widget QML files moved to plasma_versions/ (installed ones) and plasma_versions/old/ (earlier experiments, not installed); install.sh and update.sh updated.
+Dev tools and extra docs moved to support/: reload.sh, set_version.sh (both updated for the new paths), plasma_reset.sh, patchfile.py, hotkey_daemon.py, qdbus-wrapper.sh, Orange_PI_Install.md (was "Orange PI Install.md"), screenshot.
+Removed the root copy of debug_files_script.sh (identical to support/) and the out-of-date tree.git listing.
+
+### TODO
+- Favorite button not wired to any backend
+- SetPlayDelay not implemented in daemon
+- Station artwork only when the iTunes lookup finds the track
+- Installer auto-detect doesn't offer plasma6_main_qml
+- Unplugged webcam in a playlist stops playback instead of skipping
+- plasma5_main_qml notifications still use audio-headphones
+
+---
+
 ## Jun 13 2026 - v3.3.0 - Plasma 6.6 Session
 
 ### Files changed

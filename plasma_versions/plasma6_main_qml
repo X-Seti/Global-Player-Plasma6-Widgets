@@ -2003,7 +2003,7 @@ PlasmoidItem {
                     text: "Playlist" + (root.mediaQueue.items.length ? " (" + root.mediaQueue.items.length + ")" : "")
                     icon.name: "view-media-playlist"
                 }
-                PC3.TabButton { text: "Cameras"; icon.name: "camera-web" }
+                PC3.TabButton { text: "Capture"; icon.name: "camera-web" }
             }
 
             StackLayout {
@@ -2204,11 +2204,13 @@ PlasmoidItem {
                                 if (root.mediaQueue.path) root.mediaRequest({ "op": "save" })
                                 else { saveAsField.text = ""; saveAsRow.visible = true; saveAsField.forceActiveFocus() }
                             }
-                            PC3.ToolTip.text: root.mediaQueue.path ? "Save" : "Save as…"
+                            PC3.ToolTip.text: root.mediaQueue.path ? "Save" : "Save (asks for a name)"
                             PC3.ToolTip.visible: hovered
                         }
                         PC3.ToolButton {
+                            // Only once the playlist has a file - otherwise Save already asks for a name
                             icon.name: "document-save-as"
+                            visible: root.mediaQueue.path !== ""
                             enabled: root.mediaQueue.items.length > 0
                             onClicked: { saveAsField.text = root.mediaQueue.name; saveAsRow.visible = true; saveAsField.forceActiveFocus() }
                             PC3.ToolTip.text: "Save as…"
@@ -2345,7 +2347,7 @@ PlasmoidItem {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
                             opacity: 0.6
-                            text: "Playlist is empty. Add songs and videos from Browse, a camera from Cameras, "
+                            text: "Playlist is empty. Add songs and videos from Browse, a camera from Capture, "
                                 + "or paste a path / URL above. Pick a saved playlist from the list."
                         }
                     }

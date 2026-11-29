@@ -309,11 +309,11 @@ echo "[+] Installing Plasma ${PLASMA_VERSION} files..."
 
 if [ "$PLASMA_VERSION" = "6.6" ]; then
     # Plasma 6.6+ development build
-    if [ -f "$(dirname "$0")/plasma6_6_main.qml" ]; then
-        cp -f "$(dirname "$0")/plasma6_6_main.qml" "${PLASMOID_DST}/contents/ui/main.qml"
+    if [ -f "$(dirname "$0")/plasma_versions/plasma6_6_main.qml" ]; then
+        cp -f "$(dirname "$0")/plasma_versions/plasma6_6_main.qml" "${PLASMOID_DST}/contents/ui/main.qml"
         echo "    ✓ Plasma 6.6 QML (development build) installed"
     else
-        echo "❌ Error: plasma6_6_main.qml not found!"
+        echo "❌ Error: plasma_versions/plasma6_6_main.qml not found!"
         exit 1
     fi
     if [ -f "$(dirname "$0")/org.mooheda.globalplayer/v6/metadata.json" ]; then
@@ -326,11 +326,11 @@ if [ "$PLASMA_VERSION" = "6.6" ]; then
 elif [ "$PLASMA_VERSION" = "6.4" ]; then
     # Plasma 6.4+ with SVG icons
     
-    if [ -f "$(dirname "$0")/plasma6_4_main.qml" ]; then
-        cp -f "$(dirname "$0")/plasma6_4_main.qml" "${PLASMOID_DST}/contents/ui/main.qml"
+    if [ -f "$(dirname "$0")/plasma_versions/plasma6_4_main.qml" ]; then
+        cp -f "$(dirname "$0")/plasma_versions/plasma6_4_main.qml" "${PLASMOID_DST}/contents/ui/main.qml"
         echo "    ✓ Plasma 6.4 QML (SVG icons) installed"
     else
-        echo "❌ Error: plasma6_4_main.qml not found!"
+        echo "❌ Error: plasma_versions/plasma6_4_main.qml not found!"
         exit 1
     fi
     
@@ -347,11 +347,11 @@ elif [ "$PLASMA_VERSION" = "6.4" ]; then
 elif [ "$PLASMA_VERSION" = "6.0" ]; then
     # Plasma 6.0-6.3 with Unicode symbols (original)
     
-    if [ -f "$(dirname "$0")/plasma6_main_qml" ]; then
-        cp -f "$(dirname "$0")/plasma6_main_qml" "${PLASMOID_DST}/contents/ui/main.qml"
+    if [ -f "$(dirname "$0")/plasma_versions/plasma6_main_qml" ]; then
+        cp -f "$(dirname "$0")/plasma_versions/plasma6_main_qml" "${PLASMOID_DST}/contents/ui/main.qml"
         echo "    ✓ Plasma 6.0 QML (Unicode symbols) installed"
     else
-        echo "❌ Error: plasma6_main_qml not found!"
+        echo "❌ Error: plasma_versions/plasma6_main_qml not found!"
         exit 1
     fi
     
@@ -368,11 +368,11 @@ elif [ "$PLASMA_VERSION" = "6.0" ]; then
 elif [ "$PLASMA_VERSION" = "5" ]; then
     # Plasma 5.x
     
-    if [ -f "$(dirname "$0")/plasma5_main_qml" ]; then
-        cp -f "$(dirname "$0")/plasma5_main_qml" "${PLASMOID_DST}/contents/ui/main.qml"
+    if [ -f "$(dirname "$0")/plasma_versions/plasma5_main_qml" ]; then
+        cp -f "$(dirname "$0")/plasma_versions/plasma5_main_qml" "${PLASMOID_DST}/contents/ui/main.qml"
         echo "    ✓ Plasma 5 QML installed"
     else
-        echo "❌ Error: plasma5_main_qml not found!"
+        echo "❌ Error: plasma_versions/plasma5_main_qml not found!"
         exit 1
     fi
     
