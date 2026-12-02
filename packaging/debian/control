@@ -1,7 +1,7 @@
 Source: plasma6-applets-global-player
 Section: kde
 Priority: optional
-Maintainer: X-Seti (Mooheda) <x-seti@users.noreply.github.com>
+Maintainer: X-Seti (Mooheda) <keithvc1972.dev@gmail.com>
 Build-Depends: debhelper-compat (= 13)
 Standards-Version: 4.7.0
 Homepage: https://x-seti.github.io/Global-Player-Plasma6-Widgets/

@@ -49,6 +49,6 @@ bash packaging/install-system.sh %{buildroot} %{_prefix}
 %{_datadir}/icons/hicolor/scalable/apps/org.mooheda.globalplayer.svg
 
 %changelog
-* Sun Nov 29 2026 X-Seti (Mooheda) <x-seti@users.noreply.github.com> - 3.9.1-1
+* Sun Nov 29 2026 X-Seti (Mooheda) <keithvc1972.dev@gmail.com> - 3.9.1-1
 - First RPM package: radio, Deezer, Spotify, media and cameras in one widget
 - Offer "Restart service" when the widget was updated but the old service still runs
