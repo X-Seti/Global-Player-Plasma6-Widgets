@@ -7,6 +7,7 @@ pkgdesc="Plasma 6 panel widget for radio, Deezer, Spotify and your own media, wi
 arch=('any')
 url="https://x-seti.github.io/Global-Player-Plasma6-Widgets/"
 license=('GPL-3.0-only')
+options=('!debug')
 depends=(
   'plasma-workspace'
   'qt6-declarative'
@@ -26,7 +27,7 @@ optdepends=(
 )
 install=global-player.install
 source=("$pkgname-$pkgver.tar.gz::https://github.com/X-Seti/Global-Player-Plasma6-Widgets/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('2a7d922a251aa6aee0e8304ff031320e929aea880ab296d6dc0fdd9868421008')
 
 package() {
   cd "Global-Player-Plasma6-Widgets-$pkgver"

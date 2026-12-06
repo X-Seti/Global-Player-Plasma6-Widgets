@@ -1,4 +1,4 @@
-# Global Player v3.9 - Plasma 6 Widget - X-Seti - Nov 29 2026
+# Global Player v3.9.1 - Plasma 6 Widget - X-Seti - Dec 2 2026
 
 A KDE Plasma 6 panel widget and background daemon for:
 
@@ -16,7 +16,15 @@ Media keys, Plasma's media controls, track notifications and real VU meters work
 
 ---
 
-## What's new (Nov 2026)
+## What's new in 3.9.1 (Dec 2026)
+
+- **Packages for Arch, Debian/Ubuntu and Fedora** (`packaging/`) - see [Install](#install)
+- After a widget update (KDE Store, Discover or a package) the widget notices the old service is
+  still running and shows **Restart service**; the widget's right-click menu always has
+  **Set up / restart service**
+- The footer shows the installed version
+
+## What's new in 3.9 (Nov 2026)
 
 - **Media / Stream** mode rebuilt: Video, Browse, Playlist and Capture tabs, pop-out video window,
   `.m3u8` playlists, network cameras and webcams
@@ -32,15 +40,70 @@ Full details: [support/FIX_SUMMARY.md](support/FIX_SUMMARY.md)
 
 ## Install
 
+Pick one way. Each installs the same widget and the same background service (`gpd.service`).
+
+| Way | Best for | Updates |
+|---|---|---|
+| [KDE Store](#from-the-kde-store-get-new-widgets) | any distribution, no terminal | Discover / Get New Widgets |
+| [Arch / Garuda package](#arch--garuda) | Arch-based systems | rebuild with `makepkg` (AUR soon) |
+| [Debian / Ubuntu / Fedora package](#debian--ubuntu--fedora) | `.deb` / `.rpm` systems with Plasma 6 | install the new file |
+| [From source](#from-source) | development, other Plasma versions | `./update.sh` |
+
+Only use one at a time. A copy of the widget in your home folder
+(`~/.local/share/plasma/plasmoids/org.mooheda.globalplayer/`, from the Store or from source) always
+wins over a system package - remove it first with
+`kpackagetool6 -t Plasma/Applet -r org.mooheda.globalplayer`.
+
 ### From the KDE Store (Get New Widgets)
 
 Right-click the panel > **Add Widgets** > **Get New Widgets** > **Download New Plasma Widgets**,
-search **Global Player** and install. Add it to the panel, open it and press **Set up service**
-(once). If packages are missing it lists them with the install command for your distribution (with a
-**Copy** button); install them and press **Set up service** again. After a widget update from the
-Store, press **Set up service** again to restart the updated service.
+search **Global Player** and install (store page: https://store.kde.org/p/2383097). Add it to the
+panel, open it and press **Set up service** (once). If packages are missing it lists them with the
+install command for your distribution (with a **Copy** button); install them and press
+**Set up service** again.
+
+After a widget update the popup shows **Global Player was updated - Restart service**; press it to
+start the new service. The same is in the widget's right-click menu: **Set up / restart service**.
 
 To remove the service later: `bash ~/.local/share/plasma/plasmoids/org.mooheda.globalplayer/contents/code/setup-daemon.sh --remove`
+
+### Arch / Garuda
+
+Package name `plasma6-applets-global-player`. It is not on the AUR yet (new AUR accounts are paused);
+until then build it from this repo - `makepkg` downloads the tagged release and installs the
+dependencies:
+
+```bash
+git clone https://github.com/X-Seti/Global-Player-Plasma6-Widgets.git
+cd Global-Player-Plasma6-Widgets/packaging/arch
+makepkg -si
+```
+
+Optional extras: `sudo pacman -S --needed python-numpy libpulse python-pyqt6-webengine qt6-multimedia-ffmpeg`
+(EQ bands, VU meters on PulseAudio, Deezer, video and cameras).
+
+### Debian / Ubuntu / Fedora
+
+Needs Plasma 6: Debian 13 (trixie) or newer, Ubuntu 25.04 or newer, Fedora 40 or newer. Get the
+`.deb` or `.rpm` from the [Releases page](https://github.com/X-Seti/Global-Player-Plasma6-Widgets/releases),
+or build it yourself (see [Building the packages](#building-the-packages)), then:
+
+```bash
+sudo apt install ./plasma6-applets-global-player_3.9.1_all.deb          # Debian / Ubuntu
+sudo dnf install ./plasma6-applets-global-player-3.9.1-1.noarch.rpm     # Fedora
+```
+
+Installing the file this way pulls in the dependencies. For Deezer also install PyQt6 WebEngine
+(`python3-pyqt6.qtwebengine` / `python3-pyqt6-webengine`).
+
+### After installing a package
+
+Right-click the panel > **Add Widgets** > **Global Player**, open it and press **Set up service**
+(or run `systemctl --user enable --now gpd.service`). After upgrading the package press
+**Restart service** in the popup, or run `systemctl --user restart gpd.service`.
+
+To remove: `systemctl --user disable --now gpd.service`, then `sudo pacman -R` / `sudo apt remove` /
+`sudo dnf remove plasma6-applets-global-player`.
 
 ### From source
 
@@ -57,7 +120,7 @@ The installer asks for your Plasma version and a regional station preset.
 |---|---|---|
 | 1 | detected automatically | picks the 6.4 or 6.0 layout |
 | 2 | `plasma_versions/plasma5_main_qml` | Plasma 5 |
-| 3 | `plasma_versions/plasma6_main_qml` | **current build (v3.9)** - everything in this README |
+| 3 | `plasma_versions/plasma6_main_qml` | **current build (v3.9.1)** - everything in this README |
 | 4 | `plasma_versions/plasma6_4_main.qml` | older Plasma 6.4 layout (radio only) |
 | 5 | `plasma_versions/plasma6_6_main.qml` | older Plasma 6.6 sandbox (radio only) |
 
@@ -77,6 +140,9 @@ first install or to change the station preset. If the Deezer window is open, cli
 title bar after updating so it restarts with the new code.
 
 ## Requirements
+
+The KDE Store "Set up service" button and the distro packages take care of these. For a source
+install:
 
 ```bash
 # Arch / Garuda
@@ -240,7 +306,9 @@ A plugin with the same `id` as a built-in one replaces it.
 Service `org.mooheda.gpd`, path `/org/mooheda/gpd`, interface `org.mooheda.gpd1`. Full list in
 [support/PLASMA_6.4.md](support/PLASMA_6.4.md). Added in v3.9: `GetServices`, `SetActiveService(s)`,
 `ServiceCommand(s)`, `GetServiceItems`, `PlayServiceItem(s)`, `ServiceSignIn`, `MediaRequest(s)`,
-`GetLevels`, `MeterKeepAlive`; `SetNotifications` now switches track notifications.
+`GetLevels`, `MeterKeepAlive`; `SetNotifications` now switches track notifications. Added in
+v3.9.1: `GetState` includes `"version"` (the daemon version; the widget offers **Restart service**
+when it differs from its own).
 
 ---
 
@@ -271,7 +339,13 @@ org.mooheda.globalplayer/   Plasma metadata
 docs/                       Project web page (GitHub Pages): index.html, screenshots/, social-preview.png
 packaging/
   build-plasmoid.sh         Builds the KDE Store package (dist/*.plasmoid)
-  setup-daemon.sh           "Set up service" script bundled in the package
+  setup-daemon.sh           "Set up service" script bundled in the package (also used by distro packages)
+  install-system.sh         System-wide install layout shared by all distro packages
+  arch/                     PKGBUILD, .SRCINFO, global-player.install (AUR / makepkg)
+  debian/                   Debian/Ubuntu packaging (copied to ./debian by build-deb.sh)
+  rpm/                      plasma6-applets-global-player.spec (Fedora / openSUSE / Copr)
+  build-deb.sh, build-rpm.sh  Build dist/*.deb, dist/*.rpm and the .src.rpm
+  store/                    KDE Store icon and logo
 support/
   FIX_SUMMARY.md            Change log
   PLASMA_6.4.md             D-Bus interface and testing notes
@@ -283,8 +357,16 @@ support/
   plasma_reset.sh, patchfile.py, install_fixed.sh, quick_fix.sh   older helper scripts
 ```
 
-Installed to `~/.local/share/plasma/plasmoids/org.mooheda.globalplayer/` (widget),
-`~/globalplayer-daemon/` (daemon) and `~/.config/systemd/user/gpd.service`.
+Where things go:
+
+| Installed by | Widget | Daemon | Service |
+|---|---|---|---|
+| `install.sh` / `update.sh` | `~/.local/share/plasma/plasmoids/org.mooheda.globalplayer/` | `~/globalplayer-daemon/` | `~/.config/systemd/user/gpd.service` |
+| KDE Store | `~/.local/share/plasma/plasmoids/org.mooheda.globalplayer/` | `contents/code/daemon/` inside the widget | `~/.config/systemd/user/gpd.service` |
+| Distro package | `/usr/share/plasma/plasmoids/org.mooheda.globalplayer/` | `contents/code/daemon/` inside the widget | `/usr/lib/systemd/user/gpd.service` |
+
+When "Set up service" finds a packaged service it enables that one and moves an older
+`~/.config/systemd/user/gpd.service` aside as `gpd.service.before-package`.
 Data: `~/.config/globalplayer/` (config, secrets), `~/.cache/globalplayer/` (artwork, Deezer log,
 playlist queue), `~/.local/share/globalplayer/web/` (Deezer login), `~/Music/Playlists/`.
 
@@ -312,6 +394,12 @@ No video, or an RTSP camera won't play: install `qt6-multimedia-ffmpeg`, then re
 Deezer controls not responding: see `~/.cache/globalplayer/webplayer-deezer.log`; Quit the Deezer
 window and press Play to restart it.
 
+Old version still showing after an update: press **Restart service** in the popup (or right-click the
+widget > **Set up / restart service**), then restart plasmashell (`plasmashell --replace &`). If it is
+still old, a copy in `~/.local/share/plasma/plasmoids/org.mooheda.globalplayer/` is taking priority -
+update it with `./update.sh`, or remove it with `kpackagetool6 -t Plasma/Applet -r org.mooheda.globalplayer`
+when using a distro package.
+
 Widget not appearing after install:
 ```bash
 rm -rf ~/.cache/plasma* ~/.cache/plasmashell
@@ -335,18 +423,41 @@ Full diagnostics: `./support/diagnose.sh`
 
 ## Releasing
 
-1. Set the version everywhere: `support/set_version.sh 3.9.1`
-2. Build the KDE Store package: `packaging/build-plasmoid.sh` -> `dist/org.mooheda.globalplayer-<version>.plasmoid`
-3. Test it: `kpackagetool6 -t Plasma/Applet -u dist/org.mooheda.globalplayer-*.plasmoid` (`-i` for a first install),
-   restart plasmashell, press **Set up service**
-4. Tag the release: `git tag v3.9.1 && git push origin v3.9.1`
-5. Web page: the site in `docs/` is served by GitHub Pages (Settings > Pages > Deploy from a branch >
+1. Set the version everywhere (widget, daemon, installers, PKGBUILD, .spec, debian/changelog):
+   `support/set_version.sh 3.9.2` - then add the RPM `%changelog` entry and describe the change in
+   `packaging/debian/changelog` and `support/FIX_SUMMARY.md`
+2. Commit, push and tag: `git tag v3.9.2 && git push origin v3.9.2`
+3. Build the packages (see below) into `dist/`
+4. Test: `kpackagetool6 -t Plasma/Applet -u dist/org.mooheda.globalplayer-*.plasmoid` (`-i` for a first
+   install), restart plasmashell - the popup should offer **Restart service**; press it
+5. KDE Store: https://store.kde.org/p/2383097 > Edit product > Files - add the new `.plasmoid` and set the
+   version, so existing users are offered the update
+6. AUR (after the tag exists): in `packaging/arch` run `updpkgsums && makepkg --printsrcinfo > .SRCINFO`,
+   test with `makepkg -si`, then copy `PKGBUILD`, `.SRCINFO` and `global-player.install` into your AUR
+   clone (`ssh://aur@aur.archlinux.org/plasma6-applets-global-player.git`), commit and `git push origin master`
+7. GitHub: Releases > Draft a new release for the tag, attach the `.plasmoid`, `.deb` and `.rpm`
+8. Fedora Copr (optional): upload the `.src.rpm` to the Copr project and rebuild
+9. Web page: the site in `docs/` is served by GitHub Pages (Settings > Pages > Deploy from a branch >
    `main` / `/docs`). Add screenshots to `docs/screenshots/` and list them in the `SCREENSHOTS` array at
    the bottom of `docs/index.html`.
-6. Upload the `.plasmoid` at https://store.kde.org (Add product > Plasma 6 Widgets; for updates, add a
-   new file to the existing product)
 
-The package contains the widget, the daemon (`contents/code/daemon/`) and `setup-daemon.sh`, which
+### Building the packages
+
+```bash
+packaging/build-plasmoid.sh   # dist/org.mooheda.globalplayer-<version>.plasmoid      (needs python3)
+packaging/build-deb.sh        # dist/plasma6-applets-global-player_<version>_all.deb   (needs dpkg-dev, debhelper)
+packaging/build-rpm.sh        # dist/plasma6-applets-global-player-<version>-1.noarch.rpm + .src.rpm
+                              #   (needs rpm-build; on Arch: sudo pacman -S rpm-tools)
+cd packaging/arch && makepkg  # Arch package from the tagged release
+```
+
+The `.deb` and `.rpm` are built from the files in your checkout; the Arch package downloads the tagged
+release, so tag first. All of them install the same layout (`packaging/install-system.sh`): the widget
+in `/usr/share/plasma/plasmoids/org.mooheda.globalplayer/` with the daemon inside it, the user service
+`/usr/lib/systemd/user/gpd.service` and the icon. The service is not switched on for every user - each
+user presses **Set up service** (or runs `systemctl --user enable --now gpd.service`).
+
+The `.plasmoid` contains the widget, the daemon (`contents/code/daemon/`) and `setup-daemon.sh`, which
 registers `~/.config/systemd/user/gpd.service` pointing at that bundled daemon. A station list of your
 own goes in `~/.config/globalplayer/stations_static.json` (it overrides the bundled UK list).
 

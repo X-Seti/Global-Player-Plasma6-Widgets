@@ -65,3 +65,7 @@ htmlcov/
 *.tar.xz
 *.tar.zst
 ```
+# makepkg build folders
+packaging/arch/pkg/
+packaging/arch/src/
+*.pkg.tar.*
