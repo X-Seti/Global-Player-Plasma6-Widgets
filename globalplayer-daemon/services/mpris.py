@@ -79,6 +79,32 @@ def list_players(bus):
                   if str(n).startswith(PREFIX) and not str(n).startswith(OWN_NAME))
 
 
+# Chromium-family browsers and Firefox publish what a tab plays, but not the tab's address
+BROWSERS = ("brave", "chromium", "chrome", "vivaldi", "opera", "msedge", "edge", "firefox", "librewolf")
+
+
+def _is_own_window(bus, name):
+    """Global Player's own web window (Deezer) also shows up as a Chromium player."""
+    try:
+        pid = int(bus.call_blocking("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                    "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+                                    "s", (name,), timeout=TIMEOUT))
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return b"webplayer.py" in f.read()
+    except Exception:
+        return False
+
+
+def find_browser_music(bus):
+    """A browser playing something with an album name (music, not an ordinary video)."""
+    for full in list_players(bus):
+        if full[len(PREFIX):].lower().startswith(BROWSERS) and not _is_own_window(bus, full):
+            p = MprisPlayer(bus, full)
+            if p.metadata().get("xesam:album"):
+                return p
+    return None
+
+
 def find_player(bus, names=(), url_matches=()):
     """Find a running player whose bus name matches one of `names`
     (suffix after org.mpris.MediaPlayer2., case-insensitive prefix match), or whose

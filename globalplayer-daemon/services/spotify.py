@@ -18,7 +18,10 @@ import os, json, time, base64, hashlib, secrets, threading, subprocess, urllib.p
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from .base import MprisServicePlugin
+from .desktop import refresh_env
+from .mpris import find_browser_music
 
+LOGIN_URL = "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 API = "https://api.spotify.com/v1"
@@ -45,6 +48,20 @@ class SpotifyService(MprisServicePlugin):
         self._access_exp = 0.0
         self._signin_thread = None
 
+    def _has_app(self):
+        """A Spotify client is installed (looked up once: player() runs every 2 s)."""
+        if self._installed is None:
+            self._installed = self._launch_cmd() is not None
+        return self._installed
+
+    def player(self):
+        # The web player in Brave, Chrome or Firefox without plasma-browser-integration gives no
+        # address to match, so take the browser that is playing music
+        p = super().player()
+        if p is None and not self._has_app():
+            p = find_browser_music(self.ctx.bus)
+        return p
+
     # ---- config / tokens ---------------------------------------------------
     @property
     def cfg(self):
@@ -63,6 +80,9 @@ class SpotifyService(MprisServicePlugin):
         return bool(self.client_id() and self._refresh_token())
 
     def hint(self):
+        if not self.is_running() and not self._has_app():
+            return ("Spotify plays in your browser. Press Sign In to open it, start a song there, "
+                    "then these buttons control it")
         if not self.client_id():
             return "Add a Spotify client_id to config.json to list playlists"
         if not self._refresh_token():
@@ -157,7 +177,9 @@ class SpotifyService(MprisServicePlugin):
     # ---- sign in (PKCE) ----------------------------------------------------
     def sign_in(self):
         if not self.client_id():
-            return "Set services.spotify.client_id in ~/.config/globalplayer/config.json first"
+            # Listing playlists needs a developer Client ID (see the top of this file); playing doesn't
+            self.open_uri(LOGIN_URL)
+            return "Spotify opened in your browser - sign in there, then start a song"
         if self._signin_thread and self._signin_thread.is_alive():
             return "Sign-in already in progress"
         self._signin_thread = threading.Thread(target=self._sign_in_flow, daemon=True)
@@ -199,6 +221,7 @@ class SpotifyService(MprisServicePlugin):
             "redirect_uri": self.redirect_uri(), "scope": SCOPES, "state": state,
             "code_challenge_method": "S256", "code_challenge": challenge,
         })
+        refresh_env()
         subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
         deadline = time.time() + 300

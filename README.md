@@ -1,4 +1,4 @@
-# Global Player v3.9.1 - Plasma 6 Widget - X-Seti - Dec 2 2026
+# Global Player v3.9.2 - Plasma 6 Widget - X-Seti - Dec 28 2026
 
 A KDE Plasma 6 panel widget and background daemon for:
 
@@ -15,6 +15,13 @@ Media keys, Plasma's media controls, track notifications and real VU meters work
 ![Global Player 3.9](docs/screenshots/global-player-3.9.png)
 
 ---
+
+## What's new in 3.9.2 (Dec 2026)
+
+- **YouTube** tab: search or paste a link, save videos, playlists and channels, pop the video out into its own window
+- **Deezer**, **Spotify** and the radio sign-in open their windows again when the service started before the desktop
+- **Nothing used while idle**: the sound meters used to redraw for ever once the popup had been opened
+- The **last played station** is remembered
 
 ## What's new in 3.9.1 (Dec 2026)
 
@@ -89,8 +96,8 @@ Needs Plasma 6: Debian 13 (trixie) or newer, Ubuntu 25.04 or newer, Fedora 40 or
 or build it yourself (see [Building the packages](#building-the-packages)), then:
 
 ```bash
-sudo apt install ./plasma6-applets-global-player_3.9.1_all.deb          # Debian / Ubuntu
-sudo dnf install ./plasma6-applets-global-player-3.9.1-1.noarch.rpm     # Fedora
+sudo apt install ./plasma6-applets-global-player_3.9.2_all.deb          # Debian / Ubuntu
+sudo dnf install ./plasma6-applets-global-player-3.9.2-1.noarch.rpm     # Fedora
 ```
 
 Installing the file this way pulls in the dependencies. For Deezer also install PyQt6 WebEngine
@@ -120,7 +127,7 @@ The installer asks for your Plasma version and a regional station preset.
 |---|---|---|
 | 1 | detected automatically | picks the 6.4 or 6.0 layout |
 | 2 | `plasma_versions/plasma5_main_qml` | Plasma 5 |
-| 3 | `plasma_versions/plasma6_main_qml` | **current build (v3.9.1)** - everything in this README |
+| 3 | `plasma_versions/plasma6_main_qml` | **current build (v3.9.2)** - everything in this README |
 | 4 | `plasma_versions/plasma6_4_main.qml` | older Plasma 6.4 layout (radio only) |
 | 5 | `plasma_versions/plasma6_6_main.qml` | older Plasma 6.6 sandbox (radio only) |
 
@@ -195,6 +202,19 @@ Click **Media / Stream**. The popup grows and shows four tabs:
 
 The path/URL box above the tabs takes a file, folder or stream URL (**Play** adds and plays, **+** adds).
 Previous / Next step through the playlist, and it moves on by itself when a file ends.
+
+### YouTube
+
+Select **YouTube** and type in the box: words open YouTube's search in Global Player's window, a pasted
+link plays. **Save** keeps the link, or what's playing, in the list; a saved channel also lists its
+newest videos. Click the thumbnail to pop the video out into a small window of its own; the button in
+its title bar switches between video only and the full page. Closing the window keeps the sound going (at the lowest picture quality).
+
+- No account is needed. Google usually refuses to sign in inside other programs' windows, so
+  subscriptions and private playlists aren't available; save the channels you want instead.
+- The first time, YouTube may ask about cookies: the window opens by itself so you can answer.
+- If the controls stop working after a change on YouTube's side, look in
+  `~/.cache/globalplayer/webplayer-youtube.log`.
 
 ### Deezer
 

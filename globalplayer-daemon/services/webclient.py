@@ -1,6 +1,8 @@
 #X-Seti - Nov 2026 - GlobalPlayer - client for webplayer.py (embedded service player)
 import os, sys, json, time, socket, subprocess
 
+from .desktop import refresh_env
+
 DAEMON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBPLAYER = os.path.join(DAEMON_DIR, "webplayer.py")
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
@@ -76,6 +78,9 @@ class WebPlayerClient:
             return True
         if not webengine_available():
             self.log(f"{self.title}: PyQt6 WebEngine not installed (python-pyqt6-webengine)")
+            return False
+        if not refresh_env():
+            self.log(f"{self.title}: no desktop session found, not opening the window")
             return False
         os.makedirs(LOG_DIR, exist_ok=True)
         cmd = [sys.executable, WEBPLAYER, "--service", self.service, "--title", self.title,

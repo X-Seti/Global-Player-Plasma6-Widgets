@@ -1,3 +1,12 @@
+plasma6-applets-global-player (3.9.2) unstable; urgency=medium
+
+  * YouTube tab: search, links, saved channels, video in its own window.
+  * Deezer, Spotify and the radio sign-in open their windows again when the
+    service started before the desktop.
+  * No CPU use while idle; the last played station is remembered.
+
+ -- X-Seti (Mooheda) <keithvc1972.dev@gmail.com>  Mon, 28 Dec 2026 15:37:15 +0000
+
 plasma6-applets-global-player (3.9.1) unstable; urgency=medium
 
   * First Debian/Ubuntu package: radio, Deezer, Spotify, media and cameras

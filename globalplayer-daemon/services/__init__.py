@@ -13,7 +13,7 @@ import os, glob, importlib, importlib.util, traceback
 
 from .base import ServiceContext, ServicePlugin, MprisServicePlugin
 
-BUILTIN_MODULES = ("spotify", "deezer")
+BUILTIN_MODULES = ("spotify", "deezer", "youtube")
 USER_PLUGIN_DIR = os.path.expanduser("~/.config/globalplayer/services")
 
 __all__ = ["ServiceContext", "ServicePlugin", "MprisServicePlugin", "load_plugins", "USER_PLUGIN_DIR"]

@@ -11,9 +11,10 @@ start-up.
 Every plugin receives a ServiceContext with shared helpers (D-Bus session
 bus, config, secret storage, HTTP, artwork cache, logging).
 """
-import os, hashlib, shutil, subprocess
+import os, time, hashlib, shutil, subprocess
 
 from .mpris import find_player, MprisPlayer
+from .desktop import refresh_env
 
 
 class ServiceContext:
@@ -63,6 +64,8 @@ class ServicePlugin:
     icon = "audio-x-generic"
     description = ""
     can_sign_in = False
+    has_video = False        # widget shows a wide thumbnail that pops the video out ("popout:")
+    can_search = False       # widget shows a search / link box, sent as play_item("text:...")
 
     def __init__(self, ctx):
         self.ctx = ctx
@@ -82,6 +85,8 @@ class ServicePlugin:
             "available": bool(self.is_available()),
             "running": bool(self.is_running()),
             "canSignIn": self.can_sign_in,
+            "canSearch": self.can_search,
+            "video": self.has_video,
             "signedIn": bool(self.is_signed_in()),
             "hint": self.hint(),
         }
@@ -146,6 +151,7 @@ class MprisServicePlugin(ServicePlugin):
     def __init__(self, ctx):
         super().__init__(ctx)
         self._installed = None
+        self._web_opened = 0.0     # when launch() last opened the web player
 
     def player(self):
         return find_player(self.ctx.bus, self.mpris_names, self.url_matches)
@@ -174,6 +180,7 @@ class MprisServicePlugin(ServicePlugin):
 
     def launch(self):
         cmd = self._launch_cmd()
+        refresh_env()
         try:
             if cmd:
                 subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -181,6 +188,9 @@ class MprisServicePlugin(ServicePlugin):
                 self.ctx.log(f"{self.name}: launched {' '.join(cmd)}")
                 return True
             if self.web_url:
+                if time.time() - self._web_opened < 20:
+                    return True            # just opened: not another tab
+                self._web_opened = time.time()
                 subprocess.Popen(["xdg-open", self.web_url], stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True)
                 self.ctx.log(f"{self.name}: opened {self.web_url}")
@@ -239,6 +249,7 @@ class MprisServicePlugin(ServicePlugin):
             if p.call("OpenUri", uri):
                 return True
         target = web_fallback or uri
+        refresh_env()
         try:
             subprocess.Popen(["xdg-open", target], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)

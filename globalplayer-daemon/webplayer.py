@@ -18,12 +18,13 @@ Options (--options JSON, from config.json "services": {"deezer": {...}}):
     customCss                     path to a CSS file injected into the page, live-reloaded on save
                                   (default ~/.config/globalplayer/<service>.css if it exists)
     disableAnimations             true -> CSS that turns off animations/transitions
-    disableHardwareAcceleration   true -> Chromium --disable-gpu (GPU/driver problems)
+    disableHardwareAcceleration   true -> Chromium --disable-gpu (GPU/driver problems);
+                                  default true on ARM boards, false elsewhere
     devtools                      true -> F12 / Ctrl+Shift+I opens the web inspector
 
 Usage: webplayer.py --service deezer --url https://www.deezer.com/ --socket PATH --profile DIR [--show]
 """
-import os, sys, json, time, signal, sqlite3, argparse
+import os, sys, json, time, signal, sqlite3, argparse, platform
 
 from PyQt6.QtCore import QUrl, QTimer, Qt, QFileSystemWatcher, QSize, QEvent
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut, QCursor
@@ -147,6 +148,92 @@ AUTOPLAY_JS = r"""
 """
 
 
+# ---- YouTube: its page player element has a public-style API (getVideoData, playVideo, ...) ----
+YT_STATUS_JS = r"""
+(function () {
+  var out = {ready: false, playing: false, title: "", artist: "", album: "", art: "", url: location.href,
+             pageTitle: document.title};
+  try {
+    out.attention = /^consent\./.test(location.hostname);
+    // the cookie question laid over the page: the person's to answer
+    var bump = document.querySelector("ytd-consent-bump-v2-lightbox tp-yt-paper-dialog, ytd-consent-bump-v2-lightbox #dialog");
+    if (bump && bump.getClientRects().length) out.attention = true;
+    var p = document.getElementById("movie_player");
+    if (p && p.getVideoData && location.pathname === "/watch") {
+      var d = p.getVideoData() || {};
+      out.ready = true;
+      out.songId = d.video_id || "";
+      out.title = d.title || "";
+      out.artist = d.author || "";
+      out.playing = p.getPlayerState && p.getPlayerState() === 1;
+      if (d.video_id) out.art = "https://i.ytimg.com/vi/" + d.video_id + "/mqdefault.jpg";
+      var err = document.querySelector("ytd-player-error-message-renderer, yt-playability-error-supported-renderers");
+      if (err && err.offsetParent && !out.playing) out.attention = true;
+    }
+  } catch (e) { out.error = String(e); }
+  return JSON.stringify(out);
+})();
+"""
+
+YT_CONTROL_JS = r"""
+(function (cmd) {
+  var p = document.getElementById("movie_player"), done = false;
+  try {
+    if (p && p.playVideo) {
+      if (cmd === "toggle") cmd = p.getPlayerState() === 1 ? "pause" : "play";
+      if (cmd === "play") { p.playVideo(); done = true; }
+      else if (cmd === "pause") { p.pauseVideo(); done = true; }
+      else if (cmd === "next") { p.nextVideo(); done = true; }
+      else if (cmd === "previous") { p.previousVideo(); done = true; }
+    }
+  } catch (e) {}
+  return JSON.stringify({done: done});
+})(%s);
+"""
+
+YT_VOLUME_JS = r"""
+(function (v) {
+  var p = document.getElementById("movie_player");
+  try { p.unMute(); p.setVolume(Math.round(v * 100)); return JSON.stringify({done: true}); } catch (e) {}
+  return JSON.stringify({done: false});
+})(%s);
+"""
+
+# Nobody sees the picture while the window is hidden: ask for the smallest one
+YT_QUALITY_JS = r"""
+(function (hidden) {
+  try { document.getElementById("movie_player").setPlaybackQualityRange(hidden ? "tiny" : "auto", hidden ? "tiny" : "auto"); } catch (e) {}
+})(%s);
+"""
+
+# Pop-out: only the video, filling the window (switches itself off on pages without one)
+YT_MINI_JS = r"""
+(function (on) {
+  var id = "globalplayer-mini", el = document.getElementById(id);
+  if (!on) { if (el) el.remove(); }
+  else if (!el) {
+    var w = 'html:has(ytd-watch-flexy:not([hidden])) ';
+    el = document.createElement("style"); el.id = id;
+    el.textContent =
+      w + 'body{overflow:hidden!important}' +
+      w + 'ytd-masthead,' + w + '#masthead-container,' + w + 'ytd-watch-flexy #secondary,' + w + 'ytd-watch-flexy #below,' +
+      w + 'tp-yt-app-drawer,' + w + 'ytd-mini-guide-renderer{display:none!important}' +
+      w + '#movie_player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;' +
+          'height:100vh!important;z-index:2147483000!important;background:#000!important;border-radius:0!important}' +
+      // the video's holder has no height of its own, so sizes are the window's, not percentages
+      w + '#movie_player .html5-video-container{position:absolute!important;left:0!important;top:0!important;' +
+          'width:100vw!important;height:100vh!important}' +
+      w + '#movie_player video{left:0!important;top:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important}';
+    (document.head || document.documentElement).appendChild(el);
+    window.scrollTo(0, 0);
+  }
+  window.dispatchEvent(new Event("resize"));
+})(%s);
+"""
+
+# service -> status, control and volume scripts (anything else: Deezer's)
+SCRIPTS = {"youtube": (YT_STATUS_JS, YT_CONTROL_JS, YT_VOLUME_JS)}
+
 NO_ANIMATIONS_CSS = """
 *, *::before, *::after {
   animation-duration: 0s !important; animation-delay: 0s !important;
@@ -226,6 +313,10 @@ class TitleBar(QWidget):
         if win.args.options.get("devtools"):
             button("tools-report-bug", "Developer tools (F12)", win.open_devtools)
 
+        self.mini_btn = None
+        if win.args.service == "youtube":
+            self.mini_btn = button("view-restore", "Video only", lambda: win.set_mini(not win.mini))
+
         self.title = QLabel(win.windowTitle(), self)
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -234,7 +325,7 @@ class TitleBar(QWidget):
         self.title.setFont(f)
         lay.addWidget(self.title, 1)
 
-        button("application-exit", "Quit Deezer player (stops playback)", win.shutdown)
+        button("application-exit", f"Quit {win.args.title} player (stops playback)", win.shutdown)
         sep = QFrame(self)
         sep.setFrameShape(QFrame.Shape.VLine)
         sep.setFrameShadow(QFrame.Shadow.Sunken)
@@ -245,6 +336,15 @@ class TitleBar(QWidget):
 
         view.urlChanged.connect(lambda _: self.back.setEnabled(view.history().canGoBack()))
         win.windowTitleChanged.connect(self.title.setText)
+
+    def update_mini(self, on):
+        if self.mini_btn is not None:
+            self.mini_btn.setToolTip("Full page" if on else "Video only")
+            ic = QIcon.fromTheme("view-fullscreen" if on else "view-restore")
+            if ic.isNull():
+                self.mini_btn.setText("\u25a3")
+            else:
+                self.mini_btn.setIcon(ic)
 
     def toggle_maximise(self):
         if self.win.isMaximized():
@@ -326,9 +426,13 @@ class PlayerWindow(QMainWindow):
     def __init__(self, args):
         super().__init__()
         self.args = args
+        self.status_js, self.control_js, self.volume_js = SCRIPTS.get(
+            args.service, (STATUS_JS, CONTROL_JS, VOLUME_JS))
         self.logged_in = False
         self.cookies_settled = False   # saved cookies load asynchronously
         self.quitting = False
+        self.mini = False              # video-only pop-out
+        self._full_size = None
         self._pending = None           # control command waiting for the player to load
         self._pending_tries = 0
         self.setWindowTitle(f"Global Player — {args.title}")
@@ -344,9 +448,12 @@ class PlayerWindow(QMainWindow):
         self.profile.setPersistentCookiesPolicy(
             QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         # Present as a normal Chrome so the service doesn't reject an "unknown browser"
-        ua = self.profile.httpUserAgent()
-        ua = " ".join(p for p in ua.split() if not p.startswith("QtWebEngine/"))
-        self.profile.setHttpUserAgent(ua)
+        # - except YouTube: it checks its players, and one that claims to be plain Chrome but isn't
+        # gets the first 60 seconds of a video and then "Something went wrong"
+        if args.service != "youtube":
+            ua = self.profile.httpUserAgent()
+            ua = " ".join(p for p in ua.split() if not p.startswith("QtWebEngine/"))
+            self.profile.setHttpUserAgent(ua)
 
         store = self.profile.cookieStore()
         store.cookieAdded.connect(self._cookie_added)
@@ -359,6 +466,8 @@ class PlayerWindow(QMainWindow):
         s = self.page.settings()
         s.setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
         s.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True)
+        self.page.fullScreenRequested.connect(self._full_screen)
         s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, True)
 
         self.view = QWebEngineView(self)
@@ -393,6 +502,10 @@ class PlayerWindow(QMainWindow):
         outer.addWidget(self.view, 1)
         self.setCentralWidget(self.frame)
 
+        if args.service == "youtube":
+            # the player appears a moment after the page
+            self.view.loadFinished.connect(lambda ok: QTimer.singleShot(3000, self._picture_quality))
+            self.view.loadFinished.connect(lambda ok: self.mini and self._apply_mini())
         self.view.load(QUrl(args.url))
 
         # control socket
@@ -437,6 +550,48 @@ class PlayerWindow(QMainWindow):
             self.logged_in = False
 
     # ---- window behaviour ----
+    def _picture_quality(self):
+        if self.args.service == "youtube" and not self.quitting:
+            self.page.runJavaScript(YT_QUALITY_JS % json.dumps(not self.isVisible()))
+
+    # ---- video pop-out (YouTube) ----
+    def _apply_mini(self):
+        self.page.runJavaScript(YT_MINI_JS.replace("%s", json.dumps(self.mini)))
+
+    def set_mini(self, on):
+        if on == self.mini:
+            return
+        self.mini = on
+        if self.isMaximized():
+            self.showNormal()
+        if on:
+            self._full_size = self.size()
+            self.resize(640 + 2 * RESIZE_MARGIN, 360 + self.titlebar.height() + 2 * RESIZE_MARGIN)
+        elif self._full_size is not None:
+            self.resize(self._full_size)
+        self._apply_mini()
+        self.titlebar.update_mini(on)
+
+    def _full_screen(self, req):
+        req.accept()
+        on = req.toggleOn()
+        self.titlebar.setVisible(not on)
+        if on:
+            self._was_max = self.isMaximized()
+            self.showFullScreen()
+        elif getattr(self, "_was_max", False):
+            self.showMaximized()
+        else:
+            self.showNormal()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._picture_quality()
+
+    def hideEvent(self, ev):
+        super().hideEvent(ev)
+        self._picture_quality()
+
     def closeEvent(self, ev):
         if self.quitting:
             ev.accept()
@@ -501,12 +656,12 @@ class PlayerWindow(QMainWindow):
 
     def _handle(self, sock, req):
         cmd = req.get("cmd", "")
-        base = {"visible": self.isVisible()}
+        base = {"visible": self.isVisible(), "mini": self.mini}
         # Only report signed-out once saved cookies have had time to load
         if self.logged_in or self.cookies_settled:
             base["loggedIn"] = self.logged_in
         if cmd == "status":
-            self._js(sock, STATUS_JS, base)
+            self._js(sock, self.status_js, base)
         elif cmd in ("play", "pause", "toggle", "next", "previous"):
             def done(result, sock=sock, cmd=cmd):
                 try:
@@ -520,10 +675,10 @@ class PlayerWindow(QMainWindow):
                 else:
                     self._pending = None
                 self._reply(sock, dict(base, ok=True, **data))
-            self.page.runJavaScript(CONTROL_JS % json.dumps(cmd), done)
+            self.page.runJavaScript(self.control_js % json.dumps(cmd), done)
         elif cmd == "volume":
             v = max(0, min(100, int(req.get("value", 80)))) / 100.0
-            self._js(sock, VOLUME_JS % json.dumps(v), base)
+            self._js(sock, self.volume_js % json.dumps(v), base)
         elif cmd == "open":
             self.view.load(QUrl(req.get("url", self.args.url)))
             if req.get("autoplay"):
@@ -536,8 +691,19 @@ class PlayerWindow(QMainWindow):
             first = str(req.get("firstTrack") or "")
             self._play_context(sock, base, kind, ident, first)
         elif cmd == "show":
+            self.set_mini(False)
             self.show_front(req.get("url"))
             self._reply(sock, dict(base, ok=True, visible=True))
+        elif cmd == "popout":
+            def ready(result):
+                try:
+                    asking = json.loads(result).get("attention")
+                except Exception:
+                    asking = False
+                self.set_mini(not asking)      # a question from YouTube needs the full page
+                self.show_front()
+                self._reply(sock, dict(base, ok=True, visible=True, mini=self.mini))
+            self.page.runJavaScript(self.status_js, ready)
         elif cmd == "hide":
             self.hide()
             self._reply(sock, dict(base, ok=True, visible=False))
@@ -660,7 +826,7 @@ class PlayerWindow(QMainWindow):
                 self._pending = None
             else:
                 QTimer.singleShot(1000, self._retry_pending)
-        self.page.runJavaScript(CONTROL_JS % json.dumps(cmd), done)
+        self.page.runJavaScript(self.control_js % json.dumps(cmd), done)
 
     def _autoplay(self):
         def done(result):
@@ -694,7 +860,9 @@ def main():
         args.options = {}
 
     flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split()
-    if args.options.get("disableHardwareAcceleration"):
+    # ARM boards (Orange Pi 5, Mali graphics): WebEngine can't share the page's image with Qt and
+    # the window stays blank, so draw in software there unless config.json says false
+    if args.options.get("disableHardwareAcceleration", platform.machine() in ("aarch64", "armv7l")):
         flags += ["--disable-gpu", "--disable-gpu-compositing"]
 
     app = QApplication(sys.argv[:1])

@@ -1,7 +1,7 @@
 # Maintainer: X-Seti (Mooheda) <keithvc1972 dot dev at gmail dot com>
 pkgname=plasma6-applets-global-player
 _id=org.mooheda.globalplayer
-pkgver=3.9.1
+pkgver=3.9.2
 pkgrel=1
 pkgdesc="Plasma 6 panel widget for radio, Deezer, Spotify and your own media, with VU meters and media keys"
 arch=('any')

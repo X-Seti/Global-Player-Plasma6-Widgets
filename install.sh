@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# X-Seti - GlobalPlayer 3.9.1 - User Choice Plasma Version
+# X-Seti - GlobalPlayer 3.9.2 - User Choice Plasma Version
 set -euo pipefail
 
 APP_NAME="Global Player"
-APP_VER="3.9.1"
+APP_VER="3.9.2"
 
 PLASMOID_ID="org.mooheda.globalplayer"
 PLASMOID_DST="${HOME}/.local/share/plasma/plasmoids/${PLASMOID_ID}"

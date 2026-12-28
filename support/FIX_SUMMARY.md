@@ -2,6 +2,43 @@
 
 ---
 
+## Dec 28 2026 - v3.9.2 - YouTube, sign-in windows, idle CPU
+
+### Fixed
+- The sound meters redrew 20 times a second for ever once the popup had been opened, even closed and
+  with nothing playing (about 29% of a core on the Orange Pi). They now run only while on screen, and
+  stop when the levels reach zero.
+- The status check every few seconds started Python each time; it now uses busctl (about a tenth of
+  the CPU), with Python as the fallback.
+- `update.sh` also updates the daemon copy inside a KDE Store install; "Restart service" went back to the
+  old one.
+- The last played station is selected again after a restart. The daemon had saved it, but its answer
+  arrived before the station list and was dropped.
+- Theme sizes used a Plasma 5 name, so spacing, icon and font sizes were undefined.
+
+- Deezer's window crashed, and Spotify and the radio Sign In opened nothing, when the service had
+  started before the desktop: it didn't know the display. It now looks it up each time it opens a
+  window (services/desktop.py).
+- The Deezer window was blank on the Orange Pi: it now draws in software on ARM boards.
+- Spotify: Sign In opens Spotify's login page in the browser (it only asked for a developer Client
+  ID before, which is just for listing playlists), and the buttons control the web player in Brave,
+  Chrome or Firefox without a browser extension.
+
+### Added
+- **Video pop-out**: YouTube shows a wide thumbnail; click it and the video opens in a small window
+  of its own (video only, resizable, full screen works). A title bar button switches to the full page.
+  YouTube's window keeps WebEngine's own browser name: with the plain Chrome one Deezer uses, YouTube
+  sent only the first 60 seconds of each video.
+- **YouTube tab** (services/youtube.py): search or paste a link, play / pause / next / previous /
+  volume, title, channel and thumbnail, media keys. Save keeps videos, playlists and channels in the
+  list; saved channels show their newest five videos. Plays in Global Player's own window (PyQt6
+  WebEngine, as Deezer does); closed, the sound carries on. No account needed.
+
+### Changed
+- The cover art address is only set and logged when it changes, not at every status check.
+
+---
+
 ## Nov 29 2026 - v3.9.1 - Restart after updates, distro packages
 
 ### Fixed

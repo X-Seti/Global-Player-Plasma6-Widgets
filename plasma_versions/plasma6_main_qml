@@ -29,6 +29,7 @@ PlasmoidItem {
     ]
 
     property var stationsModel: []
+    property string lastStation: ""       // last played, kept by the daemon (config.json)
     property int stationIndex: 0
     property string selectedStation: {
         if (stationsModel.length === 0) return ""
@@ -67,6 +68,23 @@ PlasmoidItem {
         for (var i = 0; i < servicesModel.length; i++)
             if (servicesModel[i].id === activeService) return servicesModel[i].name
         return activeService
+    }
+    property bool serviceVideo: {          // wide thumbnail + pop-out (YouTube)
+        if (!serviceMode) return false
+        for (var i = 0; i < servicesModel.length; i++)
+            if (servicesModel[i].id === activeService) return servicesModel[i].video === true
+        return false
+    }
+    property bool serviceCanSearch: {
+        for (var i = 0; i < servicesModel.length; i++)
+            if (servicesModel[i].id === activeService) return servicesModel[i].canSearch === true
+        return false
+    }
+    // Free text for a service plugin; encoded, so nothing in it can reach the shell
+    function serviceText(kind, text) {
+        qdbusCall("PlayServiceItem", [kind + ":" + encodeURIComponent(text.trim()).replace(/[!'()*]/g, function(c) {
+            return "%" + c.charCodeAt(0).toString(16).toUpperCase() })])
+        serviceRefreshTimer.restart()
     }
     property var pluginServices: {
         var out = []
@@ -416,6 +434,10 @@ PlasmoidItem {
             var err = (data["stderr"] || "").trim()
             if (err)
                 console.log("Command error:", err)
+            // reply from busctl: {"type":"s","data":["..."]}
+            if (out.indexOf('{"type":"s"') === 0) {
+                try { out = ("" + JSON.parse(out).data[0]).trim() } catch (eBus) {}
+            }
 
             if (sourceName.indexOf("gpd-cover") !== -1 || sourceName.indexOf("ffmpeg") !== -1) {
                 if (out.indexOf("/tmp/gpd-cover-") === 0) {
@@ -508,10 +530,13 @@ PlasmoidItem {
                     loggingEnabled = s.logging === true
                     pushNotifications = s.notifications === true
                     var st = s.station || ""
+                    lastStation = st
                     if (st.length > 0 && stationsModel.indexOf(st) >= 0)
                         stationIndex = stationsModel.indexOf(st)
                     if (!daemonConnected || servicesModel.length === 0)
                         Qt.callLater(refreshServices)
+                    if (stationsModel.length === 0)
+                        Qt.callLater(refreshStations)     // so Play works before the popup is first opened
                     daemonConnected = true
                     daemonVersion = s.version || "older"
                     if (s.volume !== undefined)
@@ -553,7 +578,10 @@ PlasmoidItem {
                     var arr = JSON.parse(out)
                     if (arr && arr.length > 0) {
                         stationsModel = arr
-                        if (stationIndex >= arr.length)
+                        // the list usually arrives after GetState: go back to the last played station
+                        if (lastStation.length > 0 && arr.indexOf(lastStation) >= 0)
+                            stationIndex = arr.indexOf(lastStation)
+                        else if (stationIndex >= arr.length)
                             stationIndex = 0
                         daemonConnected = true
                         errorMessage = ""
@@ -578,12 +606,11 @@ PlasmoidItem {
             return
         }
         var p = "" + path
-        if (p.indexOf("file://") === 0)
-            artworkUrl = p
-        else if (p.indexOf("/") === 0)
-            artworkUrl = "file://" + p
-        else
-            artworkUrl = "file:///" + p
+        if (p.indexOf("file://") !== 0)
+            p = (p.indexOf("/") === 0 ? "file://" : "file:///") + p
+        if (artworkUrl.toString() === p)
+            return                          // the same cover: this runs at every status check
+        artworkUrl = p
         console.log("Artwork URL set to:", artworkUrl)
     }
 
@@ -619,6 +646,13 @@ PlasmoidItem {
             pythonCmd += "result = iface." + method + "(); "
         }
         pythonCmd += "print(str(result))\""
+        // GetNowPlaying runs every few seconds for as long as Plasma does: busctl answers in a few
+        // ms, starting Python takes far longer (still used when there's no busctl)
+        if (method === "GetNowPlaying") {
+            execDS.connectSource("busctl --user --json=short call org.mooheda.gpd /org/mooheda/gpd org.mooheda.gpd1 "
+                                 + method + " 2>/dev/null || " + pythonCmd)
+            return
+        }
         console.log("D-Bus call:", method)
         execDS.connectSource(pythonCmd)
     }
@@ -895,6 +929,7 @@ PlasmoidItem {
         if (stationIndex < 0 || stationIndex >= stationsModel.length)
             stationIndex = 0
         selectedStation = stationsModel[stationIndex]
+        lastStation = selectedStation
         console.log("Playing station:", selectedStation)
         qdbusCall("Play", [selectedStation])
         if (!pollTimer.running)
@@ -1033,10 +1068,8 @@ PlasmoidItem {
     }
 
     // Compact panel icon
+    // (no preferred size: the panel then gives it a square as big as the panel allows)
     compactRepresentation: Item {
-        Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
-        Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
-
         Rectangle {
             anchors.fill: parent
             anchors.margins: 1
@@ -1109,28 +1142,28 @@ PlasmoidItem {
 
     // Full panel
     fullRepresentation: ColumnLayout {
-        width: PlasmaCore.Units.gridUnit * 38
-        height: PlasmaCore.Units.gridUnit * (root.mediaMode ? 46 : 34)
-        Layout.preferredWidth: PlasmaCore.Units.gridUnit * 38
-        Layout.preferredHeight: PlasmaCore.Units.gridUnit * (root.mediaMode ? 46 : 34)
-        spacing: PlasmaCore.Units.smallSpacing
+        width: Kirigami.Units.gridUnit * 38
+        height: Kirigami.Units.gridUnit * (root.mediaMode ? 46 : 34)
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 38
+        Layout.preferredHeight: Kirigami.Units.gridUnit * (root.mediaMode ? 46 : 34)
+        spacing: Kirigami.Units.smallSpacing
 
         // Updated banner: widget is newer (or older) than the running daemon
         Rectangle {
             visible: root.daemonOutdated && !root.setupRunning
             Layout.fillWidth: true
-            implicitHeight: updRow.implicitHeight + PlasmaCore.Units.smallSpacing * 2
+            implicitHeight: updRow.implicitHeight + Kirigami.Units.smallSpacing * 2
             color: Kirigami.Theme.neutralBackgroundColor
-            radius: PlasmaCore.Units.smallSpacing
+            radius: Kirigami.Units.smallSpacing
             RowLayout {
                 id: updRow
                 anchors.centerIn: parent
-                width: parent.width - PlasmaCore.Units.smallSpacing * 2
-                spacing: PlasmaCore.Units.smallSpacing
+                width: parent.width - Kirigami.Units.smallSpacing * 2
+                spacing: Kirigami.Units.smallSpacing
                 Kirigami.Icon {
                     source: "update-none"
-                    width: PlasmaCore.Units.iconSizes.small
-                    height: PlasmaCore.Units.iconSizes.small
+                    width: Kirigami.Units.iconSizes.small
+                    height: Kirigami.Units.iconSizes.small
                 }
                 PC3.Label {
                     Layout.fillWidth: true
@@ -1151,18 +1184,18 @@ PlasmoidItem {
         Rectangle {
             visible: errorMessage !== "" || (!mediaMode && !daemonConnected)
             Layout.fillWidth: true
-            implicitHeight: bannerRow.implicitHeight + PlasmaCore.Units.smallSpacing * 2
+            implicitHeight: bannerRow.implicitHeight + Kirigami.Units.smallSpacing * 2
             color: Kirigami.Theme.negativeBackgroundColor
-            radius: PlasmaCore.Units.smallSpacing
+            radius: Kirigami.Units.smallSpacing
             RowLayout {
                 id: bannerRow
                 anchors.centerIn: parent
-                width: parent.width - PlasmaCore.Units.smallSpacing * 2
-                spacing: PlasmaCore.Units.smallSpacing
+                width: parent.width - Kirigami.Units.smallSpacing * 2
+                spacing: Kirigami.Units.smallSpacing
                 Kirigami.Icon {
                     source: "dialog-warning"
-                    width: PlasmaCore.Units.iconSizes.small
-                    height: PlasmaCore.Units.iconSizes.small
+                    width: Kirigami.Units.iconSizes.small
+                    height: Kirigami.Units.iconSizes.small
                 }
                 PC3.Label {
                     Layout.fillWidth: true
@@ -1198,14 +1231,14 @@ PlasmoidItem {
         Rectangle {
             visible: root.setupStatus !== "" && !(root.daemonConnected && root.setupOk && root.setupInstallCmd === "")
             Layout.fillWidth: true
-            implicitHeight: setupCol.implicitHeight + PlasmaCore.Units.smallSpacing * 2
-            radius: PlasmaCore.Units.smallSpacing
+            implicitHeight: setupCol.implicitHeight + Kirigami.Units.smallSpacing * 2
+            radius: Kirigami.Units.smallSpacing
             color: root.setupOk ? Kirigami.Theme.positiveBackgroundColor : Kirigami.Theme.neutralBackgroundColor
             ColumnLayout {
                 id: setupCol
                 anchors.centerIn: parent
-                width: parent.width - PlasmaCore.Units.smallSpacing * 2
-                spacing: PlasmaCore.Units.smallSpacing
+                width: parent.width - Kirigami.Units.smallSpacing * 2
+                spacing: Kirigami.Units.smallSpacing
                 RowLayout {
                     Layout.fillWidth: true
                     PC3.Label {
@@ -1244,7 +1277,7 @@ PlasmoidItem {
             Layout.fillWidth: true
             PC3.Label {
                 text: "Mode"
-                font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
             }
             PC3.Button {
                 text: "Radio"
@@ -1295,14 +1328,14 @@ PlasmoidItem {
             Item { Layout.fillWidth: true }
             Kirigami.Icon {
                 source: "media-playback-start"
-                width: PlasmaCore.Units.iconSizes.small
-                height: PlasmaCore.Units.iconSizes.small
+                width: Kirigami.Units.iconSizes.small
+                height: Kirigami.Units.iconSizes.small
                 visible: isPlaying
             }
             PC3.Label {
                 text: isPlaying ? "Playing" : playState
                 opacity: 0.7
-                font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
             }
         }
 
@@ -1319,11 +1352,45 @@ PlasmoidItem {
             }
         }
 
+        // Search / link box for services that have one (YouTube)
+        RowLayout {
+            Layout.fillWidth: true
+            visible: serviceMode && root.serviceCanSearch
+            spacing: Kirigami.Units.smallSpacing
+            PC3.TextField {
+                id: serviceSearchField
+                Layout.fillWidth: true
+                placeholderText: "Search " + root.serviceName + ", or paste a link"
+                onAccepted: if (text.trim().length > 0) root.serviceText("text", text)
+            }
+            PC3.Button {
+                icon.name: "search"
+                enabled: serviceSearchField.text.trim().length > 0
+                onClicked: root.serviceText("text", serviceSearchField.text)
+                PC3.ToolTip.text: "Search, or play the link"
+                PC3.ToolTip.visible: hovered
+                PC3.ToolTip.delay: 600
+            }
+            PC3.Button {
+                text: "Save"
+                icon.name: "bookmark-new"
+                onClicked: {
+                    // a link in the box, otherwise what's playing
+                    root.serviceText("save", /youtu\.?be/.test(serviceSearchField.text) ? serviceSearchField.text : "")
+                    serviceSavedTimer.restart()
+                }
+                PC3.ToolTip.text: "Keep the link in the box, or what's playing, in the list"
+                PC3.ToolTip.visible: hovered
+                PC3.ToolTip.delay: 600
+            }
+            Timer { id: serviceSavedTimer; interval: 1500; onTriggered: refreshServiceItems() }
+        }
+
         // Service playlists / items (Spotify, Deezer, ...)
         RowLayout {
             Layout.fillWidth: true
             visible: serviceMode
-            spacing: PlasmaCore.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
             PC3.ComboBox {
                 id: serviceItemCombo
                 Layout.fillWidth: true
@@ -1350,7 +1417,7 @@ PlasmoidItem {
                             text: modelData.subtitle || ""
                             visible: text !== ""
                             opacity: 0.6
-                            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -1365,6 +1432,18 @@ PlasmoidItem {
                 }
             }
             PC3.ToolButton {
+                icon.name: "edit-delete"
+                visible: root.serviceCanSearch
+                property var current: root.serviceItems[serviceItemCombo.currentIndex]
+                enabled: current !== undefined && current.saved === true
+                onClicked: {
+                    root.serviceText("remove", current.id.replace(/^saved:/, ""))
+                    serviceSavedTimer.restart()
+                }
+                PC3.ToolTip.text: "Remove from the list"
+                PC3.ToolTip.visible: hovered
+            }
+            PC3.ToolButton {
                 icon.name: "view-refresh"
                 onClicked: refreshServiceItems()
                 PC3.ToolTip.text: "Reload playlists"
@@ -1375,7 +1454,7 @@ PlasmoidItem {
             visible: serviceMode && root.serviceHint !== "" && root.serviceItems.length > 0
             text: root.serviceHint
             opacity: 0.6
-            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
         }
@@ -1384,7 +1463,7 @@ PlasmoidItem {
         RowLayout {
             Layout.fillWidth: true
             visible: mediaMode
-            spacing: PlasmaCore.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
             PC3.TextField {
                 id: mediaUrlField
                 Layout.fillWidth: true
@@ -1437,15 +1516,14 @@ PlasmoidItem {
             // Fixed-size cover art box (left)
             Rectangle {
                 id: artworkBox
-                width: 120
-                height: 120
-                Layout.preferredWidth: 120
+                readonly property int boxWidth: root.serviceVideo ? 212 : 120     // 16:9 for video
+                Layout.preferredWidth: boxWidth
                 Layout.preferredHeight: 120
-                Layout.minimumWidth: 120
+                Layout.minimumWidth: boxWidth
                 Layout.minimumHeight: 120
-                Layout.maximumWidth: 120
+                Layout.maximumWidth: boxWidth
                 Layout.maximumHeight: 120
-                implicitWidth: 120
+                implicitWidth: boxWidth
                 implicitHeight: 120
                 radius: 6
                 color: "#2a2e32"
@@ -1478,6 +1556,36 @@ PlasmoidItem {
                     color: "#888888"
                     visible: root.artworkUrl.toString() === ""
                              || coverArtImage.status !== Image.Ready
+                }
+
+                // Video services: click the picture to watch in a window of its own
+                MouseArea {
+                    id: popoutArea
+                    anchors.fill: parent
+                    enabled: root.serviceVideo && root.daemonConnected
+                    visible: enabled
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.serviceText("popout", "")
+                        root.expanded = false
+                    }
+                    PC3.ToolTip.text: "Pop the video out into its own window"
+                    PC3.ToolTip.visible: containsMouse
+                    PC3.ToolTip.delay: 600
+                    Rectangle {
+                        anchors { right: parent.right; bottom: parent.bottom; margins: 6 }
+                        width: 28; height: 28; radius: 4
+                        color: "#000000"
+                        opacity: popoutArea.containsMouse ? 0.9 : 0.6
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: 18; height: 18
+                            source: "window-new"
+                            color: "#ffffff"
+                            isMask: true
+                        }
+                    }
                 }
             }
 
@@ -1546,7 +1654,7 @@ PlasmoidItem {
                     visible: !mediaMode && (serviceMode ? nowShow !== "" : stationsModel.length > 0)
                     text: serviceMode ? nowShow
                         : "Station " + (stationIndex + 1) + " of " + stationsModel.length
-                    font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
                     opacity: 0.7
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
@@ -1562,8 +1670,8 @@ PlasmoidItem {
             spacing: 6
             Kirigami.Icon {
                 source: "player-volume"
-                width: PlasmaCore.Units.iconSizes.smallMedium
-                height: PlasmaCore.Units.iconSizes.smallMedium
+                width: Kirigami.Units.iconSizes.smallMedium
+                height: Kirigami.Units.iconSizes.smallMedium
                 color: Kirigami.Theme.textColor
             }
             PC3.Slider {
@@ -1581,7 +1689,7 @@ PlasmoidItem {
             }
             PC3.Label {
                 text: volumeSlider.value + "%"
-                font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
                 Layout.preferredWidth: 36
             }
         }
@@ -1592,7 +1700,7 @@ PlasmoidItem {
             spacing: 6
             PC3.Label {
                 text: "Visualiser"
-                font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
             }
             PC3.ComboBox {
                 id: visualizerStyleCombo
@@ -1642,6 +1750,18 @@ PlasmoidItem {
             property var peakHoldAge: [0, 0]
             property int barCount: root.visualizerBarCount
             property real phase: 0
+            // Plasma keeps the popup's contents alive after it closes: only move the meters while
+            // the window is really on screen, and stop once they've fallen to zero
+            readonly property bool shown: visible && Window.window !== null && Window.window.visible
+            property bool settled: false
+            readonly property bool running: shown && (root.isPlaying || !settled)
+            onShownChanged: if (shown) { settled = false; repaintAll() }
+            Connections {
+                target: root
+                function onIsPlayingChanged() { vuMeter.settled = false }
+                function onVisualizerStyleChanged() { Qt.callLater(vuMeter.repaintAll) }
+                function onVisualizerOrientationChanged() { Qt.callLater(vuMeter.repaintAll) }
+            }
 
             function resetLevels() {
                 var values = []
@@ -1652,10 +1772,10 @@ PlasmoidItem {
             }
             function requestLayout() { repaintAll() }
             function repaintAll() {
-                barCanvas.requestPaint()
-                waveCanvas.requestPaint()
-                circularCanvas.requestPaint()
-                analogCanvas.requestPaint()
+                if (barCanvas.visible) barCanvas.requestPaint()
+                if (waveCanvas.visible) waveCanvas.requestPaint()
+                if (circularCanvas.visible) circularCanvas.requestPaint()
+                if (analogCanvas.visible) analogCanvas.requestPaint()
             }
             Component.onCompleted: resetLevels()
             onBarCountChanged: resetLevels()
@@ -1665,7 +1785,7 @@ PlasmoidItem {
             // Drive bars from daemon levels (or decay to zero if none)
             Timer {
                 interval: 50
-                running: true
+                running: vuMeter.running
                 repeat: true
                 onTriggered: {
                     var n = vuMeter.barCount
@@ -1730,8 +1850,19 @@ PlasmoidItem {
                         for (i = 0; i < n; i++)
                             levels.push((previous[i] || 0) * 0.88)
                         vuMeter.peakHold = [vuMeter.peakHold[0] * 0.88, vuMeter.peakHold[1] * 0.88]
-                        if (!root.isPlaying)
+                        if (!root.isPlaying) {
                             vuMeter.phase += 0.02
+                            var top = Math.max(vuMeter.peakHold[0], vuMeter.peakHold[1],
+                                               analogCanvas.needleL, analogCanvas.needleR)
+                            for (i = 0; i < n; i++) top = Math.max(top, levels[i])
+                            if (top < 0.003) {
+                                for (i = 0; i < n; i++) levels[i] = 0
+                                vuMeter.peakHold = [0, 0]
+                                analogCanvas.needleL = 0
+                                analogCanvas.needleR = 0
+                                vuMeter.settled = true
+                            }
+                        }
                     }
 
                     vuMeter.barHeights = levels
@@ -1958,7 +2089,7 @@ PlasmoidItem {
 
                 Timer {
                     interval: 40
-                    running: analogCanvas.visible
+                    running: analogCanvas.visible && vuMeter.running
                     repeat: true
                     onTriggered: {
                         var tL = vuMeter.barHeights[0] || 0
@@ -1969,7 +2100,7 @@ PlasmoidItem {
                 }
                 Timer {
                     interval: 40
-                    running: analogCanvas.visible && !root.isPlaying
+                    running: analogCanvas.visible && vuMeter.running && !root.isPlaying
                     repeat: true
                     onTriggered: {
                         analogCanvas.needleL *= 0.85
@@ -2035,7 +2166,7 @@ PlasmoidItem {
                 opacity: 0.4
                 visible: !root.isPlaying
                 color: "#888888"
-                font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
             }
         }
 
@@ -2063,8 +2194,8 @@ PlasmoidItem {
                 spacing: 4
                 Kirigami.Icon {
                     source: "chronometer"
-                    width: PlasmaCore.Units.iconSizes.small
-                    height: PlasmaCore.Units.iconSizes.small
+                    width: Kirigami.Units.iconSizes.small
+                    height: Kirigami.Units.iconSizes.small
                 }
                 PC3.Slider {
                     id: delaySlider
@@ -2081,7 +2212,7 @@ PlasmoidItem {
                 }
                 PC3.Label {
                     text: delaySlider.value + "ms"
-                    font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
                 }
             }
             Item { Layout.fillWidth: true }
@@ -2140,8 +2271,8 @@ PlasmoidItem {
             visible: mediaMode
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: PlasmaCore.Units.gridUnit * 12
-            spacing: PlasmaCore.Units.smallSpacing
+            Layout.minimumHeight: Kirigami.Units.gridUnit * 12
+            spacing: Kirigami.Units.smallSpacing
 
             // Switch to the Video tab when a video/camera starts
             Connections {
@@ -2262,7 +2393,7 @@ PlasmoidItem {
                             text: decodeURIComponent(root.browseFolder.toString().replace(/^file:\/\//, ""))
                             elide: Text.ElideLeft
                             opacity: 0.7
-                            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
                         }
                         PC3.Button {
                             icon.name: "list-add"
@@ -2290,8 +2421,8 @@ PlasmoidItem {
                                 Kirigami.Icon {
                                     source: fileIsDir ? "folder" : (isPlaylist ? "view-media-playlist"
                                             : (isVideo ? "video-x-generic" : "audio-x-generic"))
-                                    Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
-                                    Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 }
                                 PC3.Label {
                                     text: fileName
@@ -2450,7 +2581,7 @@ PlasmoidItem {
                                 PC3.Label {
                                     text: (index + 1) + "."
                                     opacity: 0.6
-                                    Layout.preferredWidth: PlasmaCore.Units.gridUnit * 1.6
+                                    Layout.preferredWidth: Kirigami.Units.gridUnit * 1.6
                                     horizontalAlignment: Text.AlignRight
                                 }
                                 Kirigami.Icon {
@@ -2458,8 +2589,8 @@ PlasmoidItem {
                                           : ({ "video": "video-x-generic", "camera": "camera-video",
                                                "webcam": "camera-web", "stream": "network-wireless" })[modelData.kind]
                                             || "audio-x-generic"
-                                    Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
-                                    Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 }
                                 PC3.Label {
                                     text: modelData.title
@@ -2533,7 +2664,7 @@ PlasmoidItem {
                         Layout.fillHeight: true
                         visible: !camerasPage.editing
                         ColumnLayout {
-                            width: camerasPage.width - PlasmaCore.Units.largeSpacing
+                            width: camerasPage.width - Kirigami.Units.largeSpacing
                             spacing: 2
 
                             PC3.Label { text: "This computer"; font.bold: true }
@@ -2549,8 +2680,8 @@ PlasmoidItem {
                                     spacing: 6
                                     Kirigami.Icon {
                                         source: "camera-web"
-                                        Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
-                                        Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                     }
                                     PC3.Label {
                                         text: modelData.description
@@ -2578,7 +2709,7 @@ PlasmoidItem {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Layout.topMargin: PlasmaCore.Units.smallSpacing
+                                Layout.topMargin: Kirigami.Units.smallSpacing
                                 PC3.Label { text: "Network cameras"; font.bold: true; Layout.fillWidth: true }
                                 PC3.Button {
                                     text: "Add camera"
@@ -2600,8 +2731,8 @@ PlasmoidItem {
                                     spacing: 6
                                     Kirigami.Icon {
                                         source: "camera-video"
-                                        Layout.preferredWidth: PlasmaCore.Units.iconSizes.small
-                                        Layout.preferredHeight: PlasmaCore.Units.iconSizes.small
+                                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true
@@ -2610,7 +2741,7 @@ PlasmoidItem {
                                         PC3.Label {
                                             text: modelData.url + (modelData.user ? "  (" + modelData.user + ")" : "")
                                             opacity: 0.6
-                                            font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                                            font.pointSize: Kirigami.Theme.smallFont.pointSize
                                             elide: Text.ElideMiddle
                                             Layout.fillWidth: true
                                         }
@@ -2670,7 +2801,7 @@ PlasmoidItem {
                         visible: camerasPage.editing
                         Layout.fillWidth: true
                         columns: 2
-                        columnSpacing: PlasmaCore.Units.smallSpacing
+                        columnSpacing: Kirigami.Units.smallSpacing
                         PC3.Label { text: "Name" }
                         PC3.TextField { id: camName; Layout.fillWidth: true; placeholderText: "Front door" }
                         PC3.Label { text: "URL" }
@@ -2738,7 +2869,7 @@ PlasmoidItem {
             }
             PC3.Label {
                 text: "Global Player v" + (root.widgetVersion || "3.9")
-                font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
                 opacity: 0.6
             }
         }
@@ -2756,20 +2887,20 @@ PlasmoidItem {
                 PC3.Label {
                     text: model.time || ""
                     opacity: 0.7
-                    font.pointSize: Kirigami.Theme.smallestFont.pointSize
-                    Layout.preferredWidth: PlasmaCore.Units.gridUnit * 3
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 3
                 }
                 PC3.Label {
                     text: (model.artist || "") + " - " + (model.song || "")
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    font.pointSize: Kirigami.Theme.smallestFont.pointSize
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
                 }
                 PC3.Label {
                     text: model.station || ""
                     color: Kirigami.Theme.positiveTextColor
-                    font.pointSize: Kirigami.Theme.smallestFont.pointSize
-                    Layout.preferredWidth: PlasmaCore.Units.gridUnit * 5
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 5
                     elide: Text.ElideRight
                 }
             }

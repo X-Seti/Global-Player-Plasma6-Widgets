@@ -1,5 +1,5 @@
 Name:           plasma6-applets-global-player
-Version:        3.9.1
+Version:        3.9.2
 Release:        1%{?dist}
 Summary:        Plasma 6 panel widget for radio, Deezer, Spotify and your own media
 
@@ -49,6 +49,9 @@ bash packaging/install-system.sh %{buildroot} %{_prefix}
 %{_datadir}/icons/hicolor/scalable/apps/org.mooheda.globalplayer.svg
 
 %changelog
+* Mon Dec 28 2026 X-Seti (Mooheda) <keithvc1972.dev@gmail.com> - 3.9.2-1
+- YouTube tab with a video pop-out; Deezer, Spotify and radio sign-in windows open again; no CPU use while idle; remembers the last station
+
 * Sun Nov 29 2026 X-Seti (Mooheda) <keithvc1972.dev@gmail.com> - 3.9.1-1
 - First RPM package: radio, Deezer, Spotify, media and cameras in one widget
 - Offer "Restart service" when the widget was updated but the old service still runs

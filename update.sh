@@ -116,6 +116,17 @@ if [ "$DO_DAEMON" = 1 ]; then
     else
         echo "    = up to date"
     fi
+    # A KDE Store install has a second copy of the daemon inside the widget, and the widget's
+    # "Restart service" button starts that one: keep it the same, or the button goes back to an old daemon
+    BUNDLED="${PLASMOID_DST}/contents/code/daemon"
+    if [ -d "$BUNDLED" ]; then
+        BUNDLE_CHANGES="$(rsync "${RSYNC_OPTS[@]}" "${DAEMON_SRC}/" "${BUNDLED}/" | grep -v '^\.d' || true)"
+        if [ -n "$BUNDLE_CHANGES" ]; then
+            DAEMON_CHANGED=1
+            say "Daemon copy inside the widget"
+            echo "$BUNDLE_CHANGES" | awk '{print "    ~ " $2}'
+        fi
+    fi
     if [ -f "${SRC_DIR}/gpd.service" ]; then
         if copy_if_changed "${SRC_DIR}/gpd.service" "${HOME}/.config/systemd/user/gpd.service"; then
             DAEMON_CHANGED=1

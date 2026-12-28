@@ -8,7 +8,7 @@ from gi.repository import GLib
 
 # Reported to the widget in GetState, so it can tell when it was updated but the
 # running daemon is still the old one (support/set_version.sh keeps this in step)
-VERSION = "3.9.1"
+VERSION = "3.9.2"
 
 CONFIG_DIR = os.path.expanduser("~/.config/globalplayer")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -26,6 +26,7 @@ from levels import LevelMeter
 from mpris_server import MprisServer
 from media import MediaLibrary
 from services import ServiceContext, load_plugins
+from services.desktop import refresh_env
 
 SECRETS_FILE = os.path.join(CONFIG_DIR, "secrets.json")
 
@@ -511,6 +512,7 @@ w = LoginWindow()
 w.show()
 app.exec() if qt_version == 6 else app.exec_()
 '''
+        refresh_env()
         try:
             p = subprocess.run(["python3", "-c", code], capture_output=True, text=True)
             if p.returncode == 0 and p.stdout.strip():
