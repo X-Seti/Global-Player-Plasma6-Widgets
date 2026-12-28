@@ -27,7 +27,7 @@ optdepends=(
 )
 install=global-player.install
 source=("$pkgname-$pkgver.tar.gz::https://github.com/X-Seti/Global-Player-Plasma6-Widgets/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('2a7d922a251aa6aee0e8304ff031320e929aea880ab296d6dc0fdd9868421008')
+sha256sums=('cb1d6f553c31d0b3fe5ba1dbcc1aa0369dc5c503b75af8e3ba712731a7ff1eea')
 
 package() {
   cd "Global-Player-Plasma6-Widgets-$pkgver"

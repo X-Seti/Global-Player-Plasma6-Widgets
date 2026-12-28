@@ -1,6 +1,6 @@
 pkgbase = plasma6-applets-global-player
 	pkgdesc = Plasma 6 panel widget for radio, Deezer, Spotify and your own media, with VU meters and media keys
-	pkgver = 3.9.1
+	pkgver = 3.9.2
 	pkgrel = 1
 	url = https://x-seti.github.io/Global-Player-Plasma6-Widgets/
 	install = global-player.install
@@ -20,7 +20,7 @@ pkgbase = plasma6-applets-global-player
 	optdepends = python-pyqt6-webengine: Deezer playback inside Global Player
 	optdepends = qt6-multimedia-ffmpeg: video files and network cameras
 	options = !debug
-	source = plasma6-applets-global-player-3.9.1.tar.gz::https://github.com/X-Seti/Global-Player-Plasma6-Widgets/archive/refs/tags/v3.9.1.tar.gz
-	sha256sums = 2a7d922a251aa6aee0e8304ff031320e929aea880ab296d6dc0fdd9868421008
+	source = plasma6-applets-global-player-3.9.2.tar.gz::https://github.com/X-Seti/Global-Player-Plasma6-Widgets/archive/refs/tags/v3.9.2.tar.gz
+	sha256sums = cb1d6f553c31d0b3fe5ba1dbcc1aa0369dc5c503b75af8e3ba712731a7ff1eea
 
 pkgname = plasma6-applets-global-player
