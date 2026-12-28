@@ -1,0 +1,129 @@
+# X-Seti - Dec 2026 - Global Player - build the packages and draft the release
+#
+# Push a tag like v3.9.2  ->  builds the .plasmoid, .deb, .rpm, Arch .pkg.tar.zst and .sha256, and
+# makes a DRAFT GitHub release with them attached and the notes from
+# packaging/store/RELEASE_NOTES-<version>.md. Check it, then click Publish.
+#
+# Actions tab -> "Release packages" -> Run workflow  ->  builds the same files as a download
+# (no release), to test before tagging.
+#
+# Before tagging, the version must be the same in org.mooheda.globalplayer/v6/metadata.json,
+# packaging/debian/changelog, packaging/rpm/*.spec and packaging/arch/PKGBUILD.
+name: Release packages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ---- .plasmoid, .deb, .rpm (Ubuntu) ----------------------------------------------------------
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential dpkg-dev debhelper rpm python3
+
+      - name: Check the version is the same everywhere
+        id: ver
+        run: |
+          VER="$(python3 -c "import json; print(json.load(open('org.mooheda.globalplayer/v6/metadata.json'))['KPlugin']['Version'])")"
+          DEB="$(sed -n '1s/.*(\(.*\)).*/\1/p' packaging/debian/changelog)"
+          RPM="$(sed -n 's/^Version: *//p' packaging/rpm/plasma6-applets-global-player.spec)"
+          ARCH="$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)"
+          echo "widget $VER, deb $DEB, rpm $RPM, arch $ARCH"
+          for v in "$DEB" "$RPM" "$ARCH"; do
+            [ "$v" = "$VER" ] || { echo "::error::versions differ (widget $VER, deb $DEB, rpm $RPM, arch $ARCH)"; exit 1; }
+          done
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$VER" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match version $VER (expected v$VER)"; exit 1
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          bash packaging/build-plasmoid.sh
+          bash packaging/build-deb.sh
+          bash packaging/build-rpm.sh
+          rm -f dist/*.src.rpm               # source rpm is for COPR
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-ubuntu
+          path: dist/*
+
+  # ---- Arch / Garuda .pkg.tar.zst (build-arch.sh in an Arch container) -------------------------
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git python
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          useradd -m builder                  # makepkg will not run as root
+          chown -R builder "$GITHUB_WORKSPACE"
+          sudo -u builder bash -c 'git config --global --add safe.directory "'"$GITHUB_WORKSPACE"'" && bash packaging/build-arch.sh'
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-arch
+          path: dist/*.pkg.tar.*
+
+  # ---- checksums, the download, and the draft release ------------------------------------------
+  release:
+    needs: [build, arch]
+    runs-on: ubuntu-latest
+    env:
+      VER: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packaging/store
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum *.plasmoid *.deb *.rpm *.pkg.tar.* > "org.mooheda.globalplayer-$VER.sha256"
+          ls -l
+          cat "org.mooheda.globalplayer-$VER.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: global-player-${{ env.VER }}
+          path: dist/*
+
+      - name: Draft the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          NOTES="packaging/store/RELEASE_NOTES-$VER.md"
+          if [ -f "$NOTES" ]; then NOTE_ARGS=(--notes-file "$NOTES"); else NOTE_ARGS=(--generate-notes); fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists - replacing its files only"
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --draft \
+              --title "Global Player $VER" "${NOTE_ARGS[@]}"
+          fi
